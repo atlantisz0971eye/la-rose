@@ -64,9 +64,10 @@
 
 所有项目共用，避免每个项目各写一遍：
 
-- `POST /api/media`：接收板子上传的照片和录音，存入 Vercel Blob，返回地址。
-- `POST /api/ai/*`：把媒体转给视觉或语音模型。大模型的 API key 只存在这里。
-- `GET /api/mqtt-credentials`：给已登录的网页发放 MQTT 连接凭据，凭据不写进前端代码。
+- `POST /api/media`：接收板子上传的照片，存入 Vercel Blob，返回媒体 ID（已实现；录音待 v0.3）。
+- `GET /api/media/<id>`：网页凭 token 读取照片。照片地址不直接暴露给网页（已实现）。
+- `POST /api/describe`：把照片交给视觉模型描述。大模型的 API key 只存在这里（已实现）。
+- `GET /api/mqtt-credentials`：给已登录的网页发放 MQTT 连接凭据，凭据不写进前端代码（未实现）。
 
 ### 2.4 JS SDK
 
@@ -132,7 +133,7 @@ alex/v1/{设备ID}/command/reply       板子 → 网页   指令执行结果
 
 ```json
 { "id": "c1", "name": "snapshot", "args": { "size": "VGA" } }
-{ "id": "c1", "ok": true, "result": { "url": "https://..." } }
+{ "id": "c1", "ok": true, "result": { "mediaId": "…", "width": 640, "height": 480, "bytes": 23456, "ms": 850 } }
 ```
 
 ### 3.3 需求合并规则
@@ -152,8 +153,7 @@ GET  /api/info      设备信息、能力列表、电量、信号、运行时间
 GET  /api/config    当前生效配置及其来源（哪个项目或手动）
 PUT  /api/config    手动覆盖配置
 GET  /api/imu       当前一帧 IMU 数据
-GET  /snapshot      拍一张照片              （第二版）
-GET  /stream        摄像头实时画面           （第二版）
+GET  /snapshot      拍一张照片，?size=QVGA|VGA|SVGA
 POST /api/wifi      修改 WiFi 设置
 ```
 

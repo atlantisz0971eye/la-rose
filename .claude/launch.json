@@ -2,10 +2,10 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "test-page",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8791", "--directory", "web/test"],
-      "port": 8791
+      "name": "gateway",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["/Volumes/alex_disk/la-rose/gateway/dev-server.mjs"],
+      "port": 3210
     }
   ]
 }
