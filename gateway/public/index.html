@@ -37,6 +37,9 @@
   pre { margin:0; max-height:170px; overflow:auto; font:12px/1.5 ui-monospace, Menlo, monospace;
         color:var(--mute); white-space:pre-wrap; word-break:break-all; }
   .note { color:var(--mute); font-size:13px; margin:8px 0 0; }
+  #photo { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
+           background:var(--bg); border-radius:8px; margin-top:12px; }
+  #caption { margin:10px 0 0; white-space:pre-wrap; }
 </style>
 </head>
 <body>
@@ -75,6 +78,27 @@
   </section>
 
   <section>
+    <h2>摄像头</h2>
+    <div class="grid">
+      <label>网关访问 token<input id="webToken" type="password" autocomplete="off"></label>
+      <label>照片尺寸
+        <select id="photoSize">
+          <option value="QVGA">320 × 240</option>
+          <option value="VGA" selected>640 × 480</option>
+          <option value="SVGA">800 × 600</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <button id="snap" disabled>拍照</button>
+      <label class="check"><input type="checkbox" id="wantCaption" checked>让 AI 描述画面</label>
+    </div>
+    <img id="photo" alt="设备拍摄的照片" hidden>
+    <p id="caption"></p>
+    <p class="note" id="photoNote">token 是网关的 GATEWAY_WEB_TOKEN，只保存在这个页面的内存里。</p>
+  </section>
+
+  <section>
     <h2>加速度（g）</h2>
     <div class="legend"><span><i style="background:var(--c1)"></i>ax</span><span><i style="background:var(--c2)"></i>ay</span><span><i style="background:var(--c3)"></i>az</span></div>
     <canvas id="accel"></canvas>
@@ -108,6 +132,7 @@ const devices = new Map();   // deviceId -> last status
 const samples = [];          // [ax, ay, az, gx, gy, gz]
 let received = 0, receivedAt = performance.now();
 const pings = new Map();     // command id -> send time
+const snaps = new Map();     // command id -> send time
 
 function log(text) {
   const el = $('log');
@@ -139,6 +164,9 @@ function renderDevices() {
   if (devices.has(current)) select.value = current;
   const ready = !!selected() && client && client.connected;
   $('needImu').disabled = $('rate').disabled = $('ping').disabled = !ready;
+  const status = devices.get(selected());
+  const hasCamera = !!(status && status.online && status.capabilities && status.capabilities.camera);
+  $('snap').disabled = !ready || !hasCamera || snaps.size > 0;
   renderStatus();
 }
 
@@ -203,6 +231,11 @@ function onMessage(t, payload) {
     for (const s of data.samples) samples.push(s);
     if (samples.length > WINDOW_SAMPLES) samples.splice(0, samples.length - WINDOW_SAMPLES);
     received += data.samples.length;
+  } else if (suffix === 'command/reply' && snaps.has(data.id)) {
+    const sent = snaps.get(data.id);
+    snaps.delete(data.id);
+    renderDevices();
+    showSnapshot(data, Math.round(performance.now() - sent));
   } else if (suffix === 'command/reply') {
     const sent = pings.get(data.id);
     pings.delete(data.id);
@@ -248,6 +281,61 @@ $('ping').onclick = () => {
   pings.set(id, performance.now());
   client.publish(topic('command'), JSON.stringify({ id, name: 'ping' }));
 };
+
+const gatewayHeaders = () => ({ Authorization: 'Bearer ' + $('webToken').value.trim() });
+
+$('snap').onclick = () => {
+  if (!$('webToken').value.trim()) { $('photoNote').textContent = '请先填写网关访问 token。'; return; }
+  const id = 's' + Date.now();
+  snaps.set(id, performance.now());
+  $('caption').textContent = '';
+  $('photoNote').textContent = '已发送拍照指令，等待设备上传…';
+  client.publish(topic('command'), JSON.stringify({ id, name: 'snapshot', args: { size: $('photoSize').value } }));
+  renderDevices();
+  // Give up waiting if the board never answers
+  setTimeout(() => {
+    if (!snaps.delete(id)) return;
+    $('photoNote').textContent = '设备 30 秒内没有回复。';
+    renderDevices();
+  }, 30000);
+};
+
+async function showSnapshot(reply, roundTripMs) {
+  if (!reply.ok) {
+    $('photoNote').textContent = '拍照失败：' + (reply.error || '未知原因');
+    log('拍照失败 ' + JSON.stringify(reply));
+    return;
+  }
+  const r = reply.result;
+  log('照片已上传 ' + JSON.stringify(r));
+  try {
+    const res = await fetch('/api/media/' + r.mediaId, { headers: gatewayHeaders() });
+    if (!res.ok) throw new Error(res.status === 401 ? 'token 不正确' : '网关返回 ' + res.status);
+    const previous = $('photo').src;
+    $('photo').src = URL.createObjectURL(await res.blob());
+    $('photo').hidden = false;
+    if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+    $('photoNote').textContent = r.width + ' × ' + r.height + '，' + Math.round(r.bytes / 1024) + ' KB，设备端 '
+      + r.ms + ' ms，从点击到收到回复 ' + roundTripMs + ' ms。';
+  } catch (e) {
+    $('photoNote').textContent = '读取照片失败：' + e.message;
+    return;
+  }
+  if (!$('wantCaption').checked) return;
+
+  $('caption').textContent = 'AI 正在看这张照片…';
+  try {
+    const res = await fetch('/api/describe', {
+      method: 'POST',
+      headers: { ...gatewayHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: r.mediaId }),
+    });
+    const data = await res.json();
+    $('caption').textContent = data.ok ? data.text : 'AI 描述不可用：' + data.error;
+  } catch (e) {
+    $('caption').textContent = 'AI 描述请求失败：' + e.message;
+  }
+}
 
 // Withdraw our demand when the page goes away, so the board stops reporting.
 addEventListener('pagehide', () => {
