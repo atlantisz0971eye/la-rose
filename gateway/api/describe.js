@@ -1,7 +1,8 @@
 // POST /api/describe - asks Gemini to describe a stored image.
 // Body: { "id": "<media id>", "prompt": "<optional question about the image>" }
 import { GoogleGenAI } from '@google/genai';
-import { json, preflight, requireToken } from '../lib/http.js';
+import { json, preflight } from '../lib/http.js';
+import { requireWebAccess } from '../lib/session.js';
 import { loadJpeg } from '../lib/storage.js';
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
@@ -14,7 +15,7 @@ export function OPTIONS() {
 }
 
 export async function POST(request) {
-  const denied = requireToken(request, 'GATEWAY_WEB_TOKEN');
+  const denied = requireWebAccess(request);
   if (denied) return denied;
   if (!process.env.GEMINI_API_KEY) {
     return json(503, { ok: false, error: 'GEMINI_API_KEY is not configured' });

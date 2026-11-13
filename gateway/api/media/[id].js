@@ -1,5 +1,7 @@
-// GET /api/media/<id> - a web page reads back one stored JPEG.
-import { binary, json, lastSegment, preflight, requireToken } from '../../lib/http.js';
+// GET /api/media/<id> - a signed-in page (or a service with the web token)
+// reads back one stored JPEG.
+import { binary, json, lastSegment, preflight } from '../../lib/http.js';
+import { requireWebAccess } from '../../lib/session.js';
 import { loadJpeg } from '../../lib/storage.js';
 
 export function OPTIONS() {
@@ -7,7 +9,7 @@ export function OPTIONS() {
 }
 
 export async function GET(request) {
-  const denied = requireToken(request, 'GATEWAY_WEB_TOKEN');
+  const denied = requireWebAccess(request);
   if (denied) return denied;
 
   const bytes = await loadJpeg(lastSegment(request));
