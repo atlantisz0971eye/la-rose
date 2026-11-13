@@ -31,6 +31,10 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
   .imu div { background:var(--bg); border-radius:8px; padding:8px 10px; }
   .imu b { display:block; font-size:12px; color:var(--mute); font-weight:500; }
   .imu span { font-variant-numeric:tabular-nums; font-size:17px; }
+  #shot { display:block; width:100%; max-width:480px; border-radius:8px; background:var(--bg);
+          aspect-ratio:4/3; object-fit:contain; margin-bottom:10px; }
+  label.check { display:flex; align-items:center; gap:6px; }
+  label.check input { flex:none; min-width:0; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#999; margin-right:6px; }
   .dot.on { background:#2e9e5b; }
   p.note { color:var(--mute); margin:8px 0 0; font-size:13px; }
@@ -50,6 +54,21 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
     <h2>IMU 实时读数</h2>
     <div class="imu" id="imu"></div>
     <p class="note" id="imuNote"></p>
+  </section>
+
+  <section id="cameraBox">
+    <h2>摄像头</h2>
+    <img id="shot" alt="摄像头画面">
+    <div class="row">
+      <select id="shotSize">
+        <option value="QVGA">320 × 240</option>
+        <option value="VGA" selected>640 × 480</option>
+        <option value="SVGA">800 × 600</option>
+      </select>
+      <button id="shoot">拍一张</button>
+      <label class="check"><input type="checkbox" id="live">实时预览</label>
+    </div>
+    <p class="note" id="shotNote"></p>
   </section>
 
   <section>
@@ -121,8 +140,12 @@ async function refresh() {
       ['IMU', info.imu.present
         ? '已识别（0x' + info.imu.address.toString(16) + '）' + (info.imu.resets ? '，掉电复位 ' + info.imu.resets + ' 次' : '')
         : '未找到'],
+      ['摄像头', info.camera.present ? '已识别（' + info.camera.sensor + '）' : '未找到'],
       ['可用内存', Math.round(info.heap / 1024) + ' KB'],
     ]);
+
+    cameraReady = info.camera.present;
+    if (!cameraReady) $('shotNote').textContent = '没有检测到摄像头。';
 
     const imuOn = cfg.active.imu;
     fillList($('active'), [
@@ -164,6 +187,33 @@ async function refreshImu() {
     }
   } catch (e) { /* next tick retries */ }
 }
+
+// Camera preview: each frame is requested only after the previous one
+// finished, so a slow link never piles up requests on the board.
+let cameraReady = false;
+let shotBusy = false;
+
+function loadShot() {
+  if (!cameraReady || shotBusy) return;
+  shotBusy = true;
+  const started = performance.now();
+  const img = new Image();
+  img.onload = () => {
+    $('shot').src = img.src;
+    $('shotNote').textContent = img.naturalWidth + ' × ' + img.naturalHeight + '，耗时 ' + Math.round(performance.now() - started) + ' ms';
+    shotBusy = false;
+    if ($('live').checked) setTimeout(loadShot, 150);
+  };
+  img.onerror = () => {
+    $('shotNote').textContent = '拍照失败。';
+    shotBusy = false;
+    if ($('live').checked) setTimeout(loadShot, 1500);
+  };
+  img.src = '/snapshot?size=' + $('shotSize').value + '&t=' + Date.now();
+}
+
+$('shoot').onclick = loadShot;
+$('live').onchange = () => { if ($('live').checked) loadShot(); };
 
 $('apply').onclick = async () => {
   const body = { imu: { mode: $('mode').value, rate: Number($('rate').value) } };

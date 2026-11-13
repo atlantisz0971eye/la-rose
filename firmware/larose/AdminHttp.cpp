@@ -2,6 +2,8 @@
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include "AdminPage.h"
+#include "Camera.h"
+#include "Capabilities.h"
 #include "Demand.h"
 #include "Device.h"
 #include "Imu.h"
@@ -58,13 +60,11 @@ void handleInfo() {
   imu["whoAmI"] = Imu::whoAmI();
   imu["resets"] = Imu::resetCount();
 
-  JsonObject caps = doc["capabilities"].to<JsonObject>();
-  if (Imu::present()) {
-    JsonArray rates = caps["imu"]["rates"].to<JsonArray>();
-    rates.add(10);
-    rates.add(50);
-    rates.add(100);
-  }
+  JsonObject camera = doc["camera"].to<JsonObject>();
+  camera["present"] = Camera::present();
+  camera["sensor"] = Camera::sensorName();
+
+  Capabilities::describe(doc["capabilities"].to<JsonObject>());
   sendJson(200, doc);
 }
 
@@ -118,6 +118,21 @@ void handleImu() {
   sendJson(200, doc);
 }
 
+// GET /snapshot?size=VGA -> one JPEG frame
+void handleSnapshot() {
+  if (!authorized()) return;
+  if (!Camera::present()) return sendError(503, "camera not available");
+
+  String size = server.hasArg("size") ? server.arg("size") : String("VGA");
+  if (!Camera::isValidSize(size.c_str())) return sendError(400, "size must be QVGA, VGA or SVGA");
+
+  CameraFrame frame;
+  if (!Camera::capture(size.c_str(), frame)) return sendError(500, "capture failed");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "image/jpeg", (const char *)frame.data, frame.length);
+  Camera::release(frame);
+}
+
 void handleWifi() {
   if (!authorized()) return;
   JsonDocument body;
@@ -145,6 +160,7 @@ void AdminHttp::begin() {
   server.on("/api/config", HTTP_GET, handleGetConfig);
   server.on("/api/config", HTTP_PUT, handlePutConfig);
   server.on("/api/imu", HTTP_GET, handleImu);
+  server.on("/snapshot", HTTP_GET, handleSnapshot);
   server.on("/api/wifi", HTTP_POST, handleWifi);
   server.onNotFound([]() {
     sendError(404, "not found");
