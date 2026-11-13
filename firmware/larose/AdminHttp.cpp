@@ -1,0 +1,157 @@
+#include "AdminHttp.h"
+#include <WebServer.h>
+#include <ArduinoJson.h>
+#include "AdminPage.h"
+#include "Demand.h"
+#include "Device.h"
+#include "Imu.h"
+#include "MqttLink.h"
+#include "Net.h"
+#include "Settings.h"
+#include "secrets.h"
+
+namespace {
+WebServer server(80);
+uint32_t restartAtMs = 0;
+
+bool authorized() {
+  if (server.authenticate("admin", ADMIN_PASS)) return true;
+  server.requestAuthentication();
+  return false;
+}
+
+void sendJson(int code, JsonDocument &doc) {
+  String out;
+  serializeJson(doc, out);
+  server.send(code, "application/json", out);
+}
+
+void sendError(int code, const char *message) {
+  JsonDocument doc;
+  doc["ok"] = false;
+  doc["error"] = message;
+  sendJson(code, doc);
+}
+
+void handleInfo() {
+  if (!authorized()) return;
+  JsonDocument doc;
+  doc["id"] = Device::id();
+  doc["fw"] = LAROSE_FW_VERSION;
+  doc["uptime"] = millis() / 1000;
+  doc["heap"] = ESP.getFreeHeap();
+  doc["battery"] = nullptr;
+
+  JsonObject wifi = doc["wifi"].to<JsonObject>();
+  wifi["mode"] = Net::apMode() ? "ap" : "sta";
+  wifi["ssid"] = Net::ssid();
+  wifi["ip"] = Net::ip();
+  wifi["rssi"] = Net::rssi();
+
+  JsonObject mqtt = doc["mqtt"].to<JsonObject>();
+  mqtt["host"] = MqttLink::host();
+  mqtt["connected"] = MqttLink::connected();
+
+  JsonObject imu = doc["imu"].to<JsonObject>();
+  imu["present"] = Imu::present();
+  imu["address"] = Imu::address();
+  imu["whoAmI"] = Imu::whoAmI();
+
+  JsonObject caps = doc["capabilities"].to<JsonObject>();
+  if (Imu::present()) {
+    JsonArray rates = caps["imu"]["rates"].to<JsonArray>();
+    rates.add(10);
+    rates.add(50);
+    rates.add(100);
+  }
+  sendJson(200, doc);
+}
+
+void handleGetConfig() {
+  if (!authorized()) return;
+  JsonDocument doc;
+  JsonObject active = doc["active"].to<JsonObject>();
+  Need need = Demand::effective();
+  if (need.imu && Imu::present()) active["imu"]["rate"] = need.imuRate;
+
+  doc["manual"]["imu"]["mode"] = Demand::manualModeName();
+  doc["manual"]["imu"]["rate"] = Demand::manualRate();
+  Demand::describe(doc["demands"].to<JsonArray>());
+  sendJson(200, doc);
+}
+
+void handlePutConfig() {
+  if (!authorized()) return;
+  JsonDocument body;
+  if (deserializeJson(body, server.arg("plain"))) return sendError(400, "invalid JSON");
+
+  String mode = body["imu"]["mode"] | "";
+  ManualMode manual;
+  if (mode == "auto") manual = ManualMode::Auto;
+  else if (mode == "on") manual = ManualMode::On;
+  else if (mode == "off") manual = ManualMode::Off;
+  else return sendError(400, "imu.mode must be auto, on or off");
+
+  uint16_t rate = body["imu"]["rate"] | Demand::manualRate();
+  Demand::setManual(manual, rate);
+
+  JsonDocument doc;
+  doc["ok"] = true;
+  sendJson(200, doc);
+}
+
+void handleImu() {
+  if (!authorized()) return;
+  JsonDocument doc;
+  ImuSample s;
+  bool ok = Imu::read(s);
+  doc["ok"] = ok;
+  if (ok) {
+    doc["ax"] = s.ax;
+    doc["ay"] = s.ay;
+    doc["az"] = s.az;
+    doc["gx"] = s.gx;
+    doc["gy"] = s.gy;
+    doc["gz"] = s.gz;
+  }
+  sendJson(200, doc);
+}
+
+void handleWifi() {
+  if (!authorized()) return;
+  JsonDocument body;
+  if (deserializeJson(body, server.arg("plain"))) return sendError(400, "invalid JSON");
+
+  String ssid = body["ssid"] | "";
+  String pass = body["pass"] | "";
+  if (ssid.length() == 0 || ssid.length() > 32) return sendError(400, "ssid must be 1-32 characters");
+  if (pass.length() > 63) return sendError(400, "password too long");
+
+  Settings::saveWifi(ssid, pass);
+  JsonDocument doc;
+  doc["ok"] = true;
+  sendJson(200, doc);
+  restartAtMs = millis() + 1000;  // let the response reach the browser first
+}
+}
+
+void AdminHttp::begin() {
+  server.on("/", HTTP_GET, []() {
+    if (!authorized()) return;
+    server.send_P(200, "text/html; charset=utf-8", ADMIN_PAGE);
+  });
+  server.on("/api/info", HTTP_GET, handleInfo);
+  server.on("/api/config", HTTP_GET, handleGetConfig);
+  server.on("/api/config", HTTP_PUT, handlePutConfig);
+  server.on("/api/imu", HTTP_GET, handleImu);
+  server.on("/api/wifi", HTTP_POST, handleWifi);
+  server.onNotFound([]() {
+    sendError(404, "not found");
+  });
+  server.begin();
+}
+
+void AdminHttp::loop() {
+  server.handleClient();
+  if (restartAtMs != 0 && (int32_t)(millis() - restartAtMs) >= 0) ESP.restart();
+}

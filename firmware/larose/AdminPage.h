@@ -1,0 +1,187 @@
+// Admin page served at "/". Plain HTML + JS, talks to the /api endpoints.
+#pragma once
+#include <Arduino.h>
+
+const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Rose 设备后台</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e3e1dc; --accent:#b3263a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161617; --card:#222224; --ink:#f2f2f3; --mute:#a0a0a6; --line:#38383c; --accent:#ef6b7d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--ink);
+         font:15px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; display:grid; gap:14px; }
+  h1 { font-size:20px; margin:4px 0; }
+  h2 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; letter-spacing:.04em; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:0; }
+  dt { color:var(--mute); } dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; word-break:break-all; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  select, input, button { font:inherit; padding:7px 10px; border-radius:8px; border:1px solid var(--line);
+                          background:var(--bg); color:var(--ink); }
+  input { flex:1; min-width:140px; }
+  button { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; }
+  .imu { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .imu div { background:var(--bg); border-radius:8px; padding:8px 10px; }
+  .imu b { display:block; font-size:12px; color:var(--mute); font-weight:500; }
+  .imu span { font-variant-numeric:tabular-nums; font-size:17px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#999; margin-right:6px; }
+  .dot.on { background:#2e9e5b; }
+  p.note { color:var(--mute); margin:8px 0 0; font-size:13px; }
+  ul { margin:0; padding-left:18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>La Rose 设备后台</h1>
+
+  <section>
+    <h2>设备</h2>
+    <dl id="info"></dl>
+  </section>
+
+  <section>
+    <h2>IMU 实时读数</h2>
+    <div class="imu" id="imu"></div>
+    <p class="note" id="imuNote"></p>
+  </section>
+
+  <section>
+    <h2>功能配置</h2>
+    <dl id="active"></dl>
+    <p class="note">各项目的需求：</p>
+    <ul id="demands"></ul>
+    <div class="row" style="margin-top:12px">
+      <label for="mode">IMU 上报</label>
+      <select id="mode">
+        <option value="auto">自动（按项目需求）</option>
+        <option value="on">强制开启</option>
+        <option value="off">强制关闭</option>
+      </select>
+      <select id="rate">
+        <option value="10">10 Hz</option>
+        <option value="50">50 Hz</option>
+        <option value="100">100 Hz</option>
+      </select>
+      <button id="apply">应用</button>
+    </div>
+    <p class="note" id="cfgNote"></p>
+  </section>
+
+  <section>
+    <h2>WiFi 设置</h2>
+    <div class="row">
+      <input id="ssid" placeholder="网络名称（仅支持 2.4G）" autocomplete="off">
+      <input id="pass" type="password" placeholder="密码" autocomplete="new-password">
+      <button id="saveWifi">保存并重启</button>
+    </div>
+    <p class="note" id="wifiNote">保存后设备会重启并尝试连接新网络。</p>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = async (url, options) => (await fetch(url, options)).json();
+
+function fillList(el, rows) {
+  el.replaceChildren();
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v;
+    el.append(dt, dd);
+  }
+}
+
+function uptime(s) {
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return (h ? h + ' 小时 ' : '') + m + ' 分 ' + (s % 60) + ' 秒';
+}
+
+let formDirty = false;
+$('mode').onchange = $('rate').onchange = () => { formDirty = true; };
+
+async function refresh() {
+  try {
+    const [info, cfg] = await Promise.all([api('/api/info'), api('/api/config')]);
+    fillList($('info'), [
+      ['设备 ID', info.id],
+      ['固件版本', info.fw],
+      ['运行时间', uptime(info.uptime)],
+      ['网络', info.wifi.mode === 'ap' ? '配网热点 ' + info.wifi.ssid : info.wifi.ssid],
+      ['IP 地址', info.wifi.ip],
+      ['信号强度', info.wifi.mode === 'ap' ? '—' : info.wifi.rssi + ' dBm'],
+      ['MQTT', (info.mqtt.connected ? '已连接 ' : '未连接 ') + info.mqtt.host],
+      ['电量', info.battery === null ? '未接入检测' : info.battery + '%'],
+      ['IMU', info.imu.present ? '已识别（0x' + info.imu.address.toString(16) + '）' : '未找到'],
+      ['可用内存', Math.round(info.heap / 1024) + ' KB'],
+    ]);
+
+    const imuOn = cfg.active.imu;
+    fillList($('active'), [
+      ['IMU 上报', imuOn ? '开启，' + imuOn.rate + ' Hz' : '关闭'],
+      ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[cfg.manual.imu.mode]],
+    ]);
+    const list = $('demands');
+    list.replaceChildren();
+    if (cfg.demands.length === 0) {
+      const li = document.createElement('li'); li.textContent = '当前没有项目声明需求'; list.append(li);
+    }
+    for (const d of cfg.demands) {
+      const li = document.createElement('li');
+      li.textContent = d.project + '：IMU ' + d.need.imu.rate + ' Hz，剩余 ' + d.ttlLeft + ' 秒';
+      list.append(li);
+    }
+    if (!formDirty) {
+      $('mode').value = cfg.manual.imu.mode;
+      $('rate').value = cfg.manual.imu.rate;
+    }
+  } catch (e) {
+    $('cfgNote').textContent = '读取设备信息失败：' + e.message;
+  }
+}
+
+async function refreshImu() {
+  try {
+    const s = await api('/api/imu');
+    const box = $('imu');
+    box.replaceChildren();
+    if (!s.ok) { $('imuNote').textContent = '读不到 IMU，请检查接线。'; return; }
+    $('imuNote').textContent = '加速度单位 g，角速度单位 °/s。';
+    for (const key of ['ax', 'ay', 'az', 'gx', 'gy', 'gz']) {
+      const cell = document.createElement('div');
+      const label = document.createElement('b'); label.textContent = key;
+      const value = document.createElement('span'); value.textContent = s[key].toFixed(key[0] === 'a' ? 3 : 1);
+      cell.append(label, value);
+      box.append(cell);
+    }
+  } catch (e) { /* next tick retries */ }
+}
+
+$('apply').onclick = async () => {
+  const body = { imu: { mode: $('mode').value, rate: Number($('rate').value) } };
+  const res = await api('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  $('cfgNote').textContent = res.ok ? '已应用。' : '应用失败：' + (res.error || '');
+  formDirty = false;
+  refresh();
+};
+
+$('saveWifi').onclick = async () => {
+  const ssid = $('ssid').value.trim();
+  if (!ssid) { $('wifiNote').textContent = '请填写网络名称。'; return; }
+  const res = await api('/api/wifi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ssid, pass: $('pass').value }) });
+  $('wifiNote').textContent = res.ok ? '已保存，设备正在重启。连不上时它会重新开启配网热点。' : '保存失败：' + (res.error || '');
+};
+
+refresh(); refreshImu();
+setInterval(refresh, 2000);
+setInterval(refreshImu, 500);
+</script>
+</body>
+</html>
+)HTML";
