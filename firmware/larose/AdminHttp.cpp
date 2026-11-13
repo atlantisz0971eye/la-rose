@@ -56,6 +56,7 @@ void handleInfo() {
   imu["present"] = Imu::present();
   imu["address"] = Imu::address();
   imu["whoAmI"] = Imu::whoAmI();
+  imu["resets"] = Imu::resetCount();
 
   JsonObject caps = doc["capabilities"].to<JsonObject>();
   if (Imu::present()) {

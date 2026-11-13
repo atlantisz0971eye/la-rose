@@ -12,5 +12,6 @@ bool begin();     // probes 0x68 / 0x69 and wakes the sensor
 bool present();
 uint8_t address();
 uint8_t whoAmI();
+uint32_t resetCount();  // times the sensor was found reset and recovered
 bool read(ImuSample &out);
 }

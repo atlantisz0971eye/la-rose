@@ -118,7 +118,9 @@ async function refresh() {
       ['信号强度', info.wifi.mode === 'ap' ? '—' : info.wifi.rssi + ' dBm'],
       ['MQTT', (info.mqtt.connected ? '已连接 ' : '未连接 ') + info.mqtt.host],
       ['电量', info.battery === null ? '未接入检测' : info.battery + '%'],
-      ['IMU', info.imu.present ? '已识别（0x' + info.imu.address.toString(16) + '）' : '未找到'],
+      ['IMU', info.imu.present
+        ? '已识别（0x' + info.imu.address.toString(16) + '）' + (info.imu.resets ? '，掉电复位 ' + info.imu.resets + ' 次' : '')
+        : '未找到'],
       ['可用内存', Math.round(info.heap / 1024) + ' KB'],
     ]);
 
