@@ -37,6 +37,8 @@
   pre { margin:0; max-height:170px; overflow:auto; font:12px/1.5 ui-monospace, Menlo, monospace;
         color:var(--mute); white-space:pre-wrap; word-break:break-all; }
   .note { color:var(--mute); font-size:13px; margin:8px 0 0; }
+  #app { display:grid; gap:14px; }
+  [hidden] { display:none !important; }
   #photo { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
            background:var(--bg); border-radius:8px; margin-top:12px; }
   #caption { margin:10px 0 0; white-space:pre-wrap; }
@@ -46,21 +48,26 @@
 <main>
   <h1>La Rose 协议测试页</h1>
 
-  <section>
-    <h2>连接 MQTT</h2>
-    <div class="grid">
-      <label>服务器地址<input id="host" value="p022afa2.ala.eu-central-1.emqxsl.com"></label>
-      <label>WebSocket 端口<input id="port" value="8084" inputmode="numeric"></label>
-      <label>用户名<input id="user" value="larose-web" autocomplete="off"></label>
-      <label>密码<input id="pass" type="password" autocomplete="off"></label>
-    </div>
-    <div class="row">
-      <button id="connect">连接</button>
-      <button id="disconnect" class="ghost" disabled>断开</button>
-      <span id="conn"><span class="dot"></span>未连接</span>
-    </div>
-    <p class="note">密码只保存在这个页面的内存里，刷新后需要重新输入。</p>
+  <section id="loginBox" hidden>
+    <h2>登录</h2>
+    <form id="loginForm" class="row" style="margin-top:0">
+      <input id="accessKey" type="password" autocomplete="current-password" placeholder="访问口令" aria-label="访问口令" required style="flex:1">
+      <button type="submit" id="loginButton">进入</button>
+    </form>
+    <p class="note" id="loginNote"></p>
   </section>
+
+  <section id="sessionBox" hidden>
+    <h2>连接</h2>
+    <div class="row" style="margin-top:0">
+      <span id="conn"><span class="dot"></span>未连接</span>
+      <span style="flex:1"></span>
+      <button id="logout" class="ghost">退出登录</button>
+    </div>
+    <p class="note" id="sessionNote"></p>
+  </section>
+
+  <div id="app" hidden>
 
   <section>
     <h2>设备</h2>
@@ -79,23 +86,18 @@
 
   <section>
     <h2>摄像头</h2>
-    <div class="grid">
-      <label>网关访问 token<input id="webToken" type="password" autocomplete="off"></label>
-      <label>照片尺寸
-        <select id="photoSize">
-          <option value="QVGA">320 × 240</option>
-          <option value="VGA" selected>640 × 480</option>
-          <option value="SVGA">800 × 600</option>
-        </select>
-      </label>
-    </div>
-    <div class="row">
+    <div class="row" style="margin-top:0">
+      <select id="photoSize" aria-label="照片尺寸">
+        <option value="QVGA">320 × 240</option>
+        <option value="VGA" selected>640 × 480</option>
+        <option value="SVGA">800 × 600</option>
+      </select>
       <button id="snap" disabled>拍照</button>
       <label class="check"><input type="checkbox" id="wantCaption" checked>让 AI 描述画面</label>
     </div>
     <img id="photo" alt="设备拍摄的照片" hidden>
     <p id="caption"></p>
-    <p class="note" id="photoNote">token 是网关的 GATEWAY_WEB_TOKEN，只保存在这个页面的内存里。</p>
+    <p class="note" id="photoNote"></p>
   </section>
 
   <section>
@@ -115,6 +117,7 @@
     <h2>日志</h2>
     <pre id="log"></pre>
   </section>
+  </div>
 </main>
 
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -144,8 +147,6 @@ function setConn(on, text) {
   const dot = document.createElement('span');
   dot.className = 'dot' + (on ? ' on' : '');
   $('conn').append(dot, text);
-  $('connect').disabled = on;
-  $('disconnect').disabled = !on;
 }
 
 const selected = () => $('device').value;
@@ -243,12 +244,12 @@ function onMessage(t, payload) {
   }
 }
 
-$('connect').onclick = () => {
-  const url = 'wss://' + $('host').value.trim() + ':' + $('port').value.trim() + '/mqtt';
+function connectMqtt(settings) {
+  const url = 'wss://' + settings.host + ':' + settings.port + '/mqtt';
   setConn(false, '连接中…');
   client = mqtt.connect(url, {
-    username: $('user').value.trim(),
-    password: $('pass').value,
+    username: settings.username,
+    password: settings.password,
     clientId: 'larose-web-' + Math.random().toString(16).slice(2, 10),
     reconnectPeriod: 4000,
   });
@@ -262,15 +263,80 @@ $('connect').onclick = () => {
   client.on('message', onMessage);
   client.on('error', e => { log('连接错误：' + e.message); });
   client.on('close', () => { setConn(false, '未连接'); renderDevices(); });
-};
+}
 
-$('disconnect').onclick = () => {
+function disconnectMqtt() {
   if (!client) return;
   if ($('needImu').checked) { $('needImu').checked = false; publishDemand(); }
   clearInterval(renewTimer);
   client.end();
   client = null;
+}
+
+// Sign-in: one access key is exchanged for a session cookie; the gateway then
+// hands this page the MQTT account, so nothing secret is typed or stored here.
+function showSignedIn(mqttSettings) {
+  $('loginBox').hidden = true;
+  $('sessionBox').hidden = false;
+  $('app').hidden = false;
+  if (mqttSettings) {
+    $('sessionNote').textContent = '';
+    connectMqtt(mqttSettings);
+  } else {
+    $('sessionNote').textContent = '网关没有配置 MQTT 网页账号（MQTT_WEB_HOST / MQTT_WEB_USER / MQTT_WEB_PASS），无法连接设备。';
+  }
+}
+
+function showSignedOut(note) {
+  disconnectMqtt();
+  devices.clear();
+  samples.length = 0;
+  $('loginBox').hidden = false;
+  $('sessionBox').hidden = true;
+  $('app').hidden = true;
+  $('loginNote').textContent = note || '';
+}
+
+async function loadSession() {
+  try {
+    const session = await (await fetch('/api/session')).json();
+    if (session.authorized) showSignedIn(session.mqtt);
+    else showSignedOut(session.configured ? '' : '网关还没有配置登录（GATEWAY_ACCESS_KEY / GATEWAY_SESSION_SECRET）。');
+  } catch (e) {
+    showSignedOut('连不上网关：' + e.message);
+  }
+}
+
+$('loginForm').onsubmit = async event => {
+  event.preventDefault();
+  $('loginButton').disabled = true;
+  $('loginNote').textContent = '';
+  try {
+    const res = await fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessKey: $('accessKey').value }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      $('loginNote').textContent = res.status === 401 ? '访问口令不正确。' : '登录失败：' + data.error;
+      return;
+    }
+    $('accessKey').value = '';
+    showSignedIn(data.mqtt);
+  } catch (e) {
+    $('loginNote').textContent = '登录请求失败：' + e.message;
+  } finally {
+    $('loginButton').disabled = false;
+  }
 };
+
+$('logout').onclick = async () => {
+  await fetch('/api/session', { method: 'DELETE' });
+  showSignedOut('已退出登录。');
+};
+
+loadSession();
 
 $('needImu').onchange = updateDemandLoop;
 $('rate').onchange = () => { if ($('needImu').checked) updateDemandLoop(); };
@@ -282,10 +348,7 @@ $('ping').onclick = () => {
   client.publish(topic('command'), JSON.stringify({ id, name: 'ping' }));
 };
 
-const gatewayHeaders = () => ({ Authorization: 'Bearer ' + $('webToken').value.trim() });
-
 $('snap').onclick = () => {
-  if (!$('webToken').value.trim()) { $('photoNote').textContent = '请先填写网关访问 token。'; return; }
   const id = 's' + Date.now();
   snaps.set(id, performance.now());
   $('caption').textContent = '';
@@ -309,8 +372,8 @@ async function showSnapshot(reply, roundTripMs) {
   const r = reply.result;
   log('照片已上传 ' + JSON.stringify(r));
   try {
-    const res = await fetch('/api/media/' + r.mediaId, { headers: gatewayHeaders() });
-    if (!res.ok) throw new Error(res.status === 401 ? 'token 不正确' : '网关返回 ' + res.status);
+    const res = await fetch('/api/media/' + r.mediaId);
+    if (!res.ok) throw new Error(res.status === 401 ? '登录已失效，请重新登录' : '网关返回 ' + res.status);
     const previous = $('photo').src;
     $('photo').src = URL.createObjectURL(await res.blob());
     $('photo').hidden = false;
@@ -327,7 +390,7 @@ async function showSnapshot(reply, roundTripMs) {
   try {
     const res = await fetch('/api/describe', {
       method: 'POST',
-      headers: { ...gatewayHeaders(), 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: r.mediaId }),
     });
     const data = await res.json();
