@@ -127,7 +127,11 @@ void handleSnapshot() {
   if (!Camera::isValidSize(size.c_str())) return sendError(400, "size must be QVGA, VGA or SVGA");
 
   CameraFrame frame;
-  if (!Camera::capture(size.c_str(), frame)) return sendError(500, "capture failed");
+  if (!Camera::capture(size.c_str(), frame)) {
+    Serial.println("[camera] snapshot request failed to capture");
+    return sendError(500, "capture failed");
+  }
+  Serial.printf("[camera] snapshot %ux%u, %u bytes\n", frame.width, frame.height, (unsigned)frame.length);
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "image/jpeg", (const char *)frame.data, frame.length);
   Camera::release(frame);

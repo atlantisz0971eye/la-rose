@@ -27,6 +27,7 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
                           background:var(--bg); color:var(--ink); }
   input { flex:1; min-width:140px; }
   button { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
   .imu { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
   .imu div { background:var(--bg); border-radius:8px; padding:8px 10px; }
   .imu b { display:block; font-size:12px; color:var(--mute); font-weight:500; }
@@ -196,23 +197,34 @@ let shotBusy = false;
 function loadShot() {
   if (!cameraReady || shotBusy) return;
   shotBusy = true;
+  $('shoot').disabled = true;
+  $('shoot').textContent = '拍照中…';
   const started = performance.now();
   const img = new Image();
+  const done = () => {
+    shotBusy = false;
+    $('shoot').disabled = false;
+    $('shoot').textContent = '拍一张';
+  };
   img.onload = () => {
     $('shot').src = img.src;
-    $('shotNote').textContent = img.naturalWidth + ' × ' + img.naturalHeight + '，耗时 ' + Math.round(performance.now() - started) + ' ms';
-    shotBusy = false;
+    $('shotNote').textContent = '已更新 ' + new Date().toLocaleTimeString() + '，' + img.naturalWidth + ' × ' + img.naturalHeight
+      + '，耗时 ' + Math.round(performance.now() - started) + ' ms';
+    done();
     if ($('live').checked) setTimeout(loadShot, 150);
   };
   img.onerror = () => {
-    $('shotNote').textContent = '拍照失败。';
-    shotBusy = false;
+    $('shotNote').textContent = '拍照失败（' + new Date().toLocaleTimeString() + '）。';
+    done();
     if ($('live').checked) setTimeout(loadShot, 1500);
   };
   img.src = '/snapshot?size=' + $('shotSize').value + '&t=' + Date.now();
 }
 
-$('shoot').onclick = loadShot;
+$('shoot').onclick = () => {
+  if (!cameraReady) { $('shotNote').textContent = '摄像头还没准备好，请稍等或刷新页面。'; return; }
+  loadShot();
+};
 $('live').onchange = () => { if ($('live').checked) loadShot(); };
 
 $('apply').onclick = async () => {
