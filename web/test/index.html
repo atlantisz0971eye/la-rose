@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Rose 协议测试页</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e3e1dc; --accent:#b3263a;
+          --c1:#c8402f; --c2:#2f7d4f; --c3:#2f62c8; --grid:#ecebe7; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161617; --card:#222224; --ink:#f2f2f3; --mute:#a0a0a6; --line:#38383c; --accent:#ef6b7d;
+            --c1:#ff8a75; --c2:#6fd197; --c3:#7fa8ff; --grid:#2e2e31; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--ink);
+         font:15px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; display:grid; gap:14px; }
+  h1 { font-size:20px; margin:4px 0; }
+  h2 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; letter-spacing:.04em; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px; }
+  label { display:grid; gap:3px; font-size:12px; color:var(--mute); }
+  input, select, button { font:inherit; padding:7px 10px; border-radius:8px; border:1px solid var(--line);
+                          background:var(--bg); color:var(--ink); min-width:0; }
+  button { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--ink); border-color:var(--line); }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
+  .check { display:flex; flex-direction:row; align-items:center; gap:6px; font-size:15px; color:var(--ink); }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:0; }
+  dt { color:var(--mute); } dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; word-break:break-all; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#999; margin-right:6px; }
+  .dot.on { background:#2e9e5b; }
+  canvas { width:100%; height:170px; display:block; }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--mute); margin:6px 0 2px; }
+  .legend i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+  pre { margin:0; max-height:170px; overflow:auto; font:12px/1.5 ui-monospace, Menlo, monospace;
+        color:var(--mute); white-space:pre-wrap; word-break:break-all; }
+  .note { color:var(--mute); font-size:13px; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>La Rose 协议测试页</h1>
+
+  <section>
+    <h2>连接 MQTT</h2>
+    <div class="grid">
+      <label>服务器地址<input id="host" value="p022afa2.ala.eu-central-1.emqxsl.com"></label>
+      <label>WebSocket 端口<input id="port" value="8084" inputmode="numeric"></label>
+      <label>用户名<input id="user" value="larose-web" autocomplete="off"></label>
+      <label>密码<input id="pass" type="password" autocomplete="off"></label>
+    </div>
+    <div class="row">
+      <button id="connect">连接</button>
+      <button id="disconnect" class="ghost" disabled>断开</button>
+      <span id="conn"><span class="dot"></span>未连接</span>
+    </div>
+    <p class="note">密码只保存在这个页面的内存里，刷新后需要重新输入。</p>
+  </section>
+
+  <section>
+    <h2>设备</h2>
+    <div class="row" style="margin-top:0">
+      <select id="device"><option value="">等待设备上线…</option></select>
+      <label class="check"><input type="checkbox" id="needImu" disabled>需要 IMU</label>
+      <select id="rate" disabled>
+        <option value="10">10 Hz</option>
+        <option value="50" selected>50 Hz</option>
+        <option value="100">100 Hz</option>
+      </select>
+      <button id="ping" class="ghost" disabled>Ping</button>
+    </div>
+    <dl id="status" style="margin-top:12px"></dl>
+  </section>
+
+  <section>
+    <h2>加速度（g）</h2>
+    <div class="legend"><span><i style="background:var(--c1)"></i>ax</span><span><i style="background:var(--c2)"></i>ay</span><span><i style="background:var(--c3)"></i>az</span></div>
+    <canvas id="accel"></canvas>
+  </section>
+
+  <section>
+    <h2>角速度（°/s）</h2>
+    <div class="legend"><span><i style="background:var(--c1)"></i>gx</span><span><i style="background:var(--c2)"></i>gy</span><span><i style="background:var(--c3)"></i>gz</span></div>
+    <canvas id="gyro"></canvas>
+    <p class="note" id="rateNote">尚未收到数据。</p>
+  </section>
+
+  <section>
+    <h2>日志</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+// Protocol v1 test client. Topics: alex/v1/{deviceId}/...
+const PROJECT_ID = 'test-page';
+const DEMAND_TTL_SEC = 30;
+const DEMAND_RENEW_MS = 10000;
+const WINDOW_SAMPLES = 500;
+
+const $ = id => document.getElementById(id);
+let client = null;
+let renewTimer = null;
+const devices = new Map();   // deviceId -> last status
+const samples = [];          // [ax, ay, az, gx, gy, gz]
+let received = 0, receivedAt = performance.now();
+const pings = new Map();     // command id -> send time
+
+function log(text) {
+  const el = $('log');
+  el.textContent = new Date().toLocaleTimeString() + '  ' + text + '\n' + el.textContent.slice(0, 6000);
+}
+
+function setConn(on, text) {
+  $('conn').replaceChildren();
+  const dot = document.createElement('span');
+  dot.className = 'dot' + (on ? ' on' : '');
+  $('conn').append(dot, text);
+  $('connect').disabled = on;
+  $('disconnect').disabled = !on;
+}
+
+const selected = () => $('device').value;
+const topic = suffix => 'alex/v1/' + selected() + '/' + suffix;
+
+function renderDevices() {
+  const current = selected();
+  const select = $('device');
+  select.replaceChildren();
+  if (devices.size === 0) {
+    select.append(new Option('等待设备上线…', ''));
+  }
+  for (const [id, status] of devices) {
+    select.append(new Option(id + (status.online ? '' : '（离线）'), id));
+  }
+  if (devices.has(current)) select.value = current;
+  const ready = !!selected() && client && client.connected;
+  $('needImu').disabled = $('rate').disabled = $('ping').disabled = !ready;
+  renderStatus();
+}
+
+function renderStatus() {
+  const s = devices.get(selected());
+  const el = $('status');
+  el.replaceChildren();
+  if (!s) return;
+  const rows = [['状态', s.online ? '在线' : '离线']];
+  if (s.online) {
+    const imu = s.active && s.active.imu;
+    rows.push(
+      ['固件版本', s.fw],
+      ['IP 地址', s.ip],
+      ['信号强度', s.rssi + ' dBm'],
+      ['电量', s.battery === null ? '未接入检测' : s.battery + '%'],
+      ['能力', Object.keys(s.capabilities || {}).join('、') || '无'],
+      ['IMU 上报', imu ? '开启，' + imu.rate + ' Hz' : '关闭'],
+      ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[s.manual] || s.manual],
+      ['需求来源', (s.demands || []).map(d => d.project).join('、') || '无'],
+    );
+  }
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v;
+    el.append(dt, dd);
+  }
+}
+
+function publishDemand() {
+  if (!client || !client.connected || !selected()) return;
+  const wanted = $('needImu').checked;
+  const body = wanted
+    ? { ttl: DEMAND_TTL_SEC, need: { imu: { rate: Number($('rate').value) } } }
+    : { ttl: 0, need: {} };
+  client.publish(topic('demand/' + PROJECT_ID), JSON.stringify(body));
+}
+
+function updateDemandLoop() {
+  clearInterval(renewTimer);
+  publishDemand();
+  if ($('needImu').checked) renewTimer = setInterval(publishDemand, DEMAND_RENEW_MS);
+  log($('needImu').checked ? '已声明需要 IMU，' + $('rate').value + ' Hz' : '已撤销 IMU 需求');
+}
+
+function onMessage(t, payload) {
+  const parts = t.split('/');           // alex / v1 / id / ...
+  const id = parts[2];
+  const suffix = parts.slice(3).join('/');
+  let data;
+  try { data = JSON.parse(payload.toString()); } catch { return; }
+
+  if (suffix === 'status') {
+    const known = devices.has(id);
+    devices.set(id, data);
+    if (!known) log('发现设备 ' + id);
+    renderDevices();
+    if (!known && devices.size === 1) { $('device').value = id; renderDevices(); }
+  } else if (id !== selected()) {
+    return;
+  } else if (suffix === 'telemetry/imu') {
+    for (const s of data.samples) samples.push(s);
+    if (samples.length > WINDOW_SAMPLES) samples.splice(0, samples.length - WINDOW_SAMPLES);
+    received += data.samples.length;
+  } else if (suffix === 'command/reply') {
+    const sent = pings.get(data.id);
+    pings.delete(data.id);
+    log('指令回复 ' + JSON.stringify(data) + (sent ? '，往返 ' + Math.round(performance.now() - sent) + ' ms' : ''));
+  }
+}
+
+$('connect').onclick = () => {
+  const url = 'wss://' + $('host').value.trim() + ':' + $('port').value.trim() + '/mqtt';
+  setConn(false, '连接中…');
+  client = mqtt.connect(url, {
+    username: $('user').value.trim(),
+    password: $('pass').value,
+    clientId: 'larose-web-' + Math.random().toString(16).slice(2, 10),
+    reconnectPeriod: 4000,
+  });
+  client.on('connect', () => {
+    setConn(true, '已连接');
+    log('已连接 ' + url);
+    client.subscribe(['alex/v1/+/status', 'alex/v1/+/telemetry/imu', 'alex/v1/+/command/reply']);
+    renderDevices();
+    if ($('needImu').checked) updateDemandLoop();
+  });
+  client.on('message', onMessage);
+  client.on('error', e => { log('连接错误：' + e.message); });
+  client.on('close', () => { setConn(false, '未连接'); renderDevices(); });
+};
+
+$('disconnect').onclick = () => {
+  if (!client) return;
+  if ($('needImu').checked) { $('needImu').checked = false; publishDemand(); }
+  clearInterval(renewTimer);
+  client.end();
+  client = null;
+};
+
+$('needImu').onchange = updateDemandLoop;
+$('rate').onchange = () => { if ($('needImu').checked) updateDemandLoop(); };
+$('device').onchange = () => { samples.length = 0; renderDevices(); };
+
+$('ping').onclick = () => {
+  const id = 'c' + Date.now();
+  pings.set(id, performance.now());
+  client.publish(topic('command'), JSON.stringify({ id, name: 'ping' }));
+};
+
+// Withdraw our demand when the page goes away, so the board stops reporting.
+addEventListener('pagehide', () => {
+  if (client && client.connected && $('needImu').checked) {
+    client.publish(topic('demand/' + PROJECT_ID), JSON.stringify({ ttl: 0, need: {} }));
+  }
+});
+
+function drawChart(canvas, offset, minSpan) {
+  const dpr = devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+
+  let lo = -minSpan, hi = minSpan;
+  for (const s of samples) for (let k = 0; k < 3; k++) { lo = Math.min(lo, s[offset + k]); hi = Math.max(hi, s[offset + k]); }
+  const pad = (hi - lo) * 0.08;
+  lo -= pad; hi += pad;
+  const y = v => h - (v - lo) / (hi - lo) * h;
+
+  ctx.strokeStyle = css.getPropertyValue('--grid');
+  ctx.fillStyle = css.getPropertyValue('--mute');
+  ctx.font = '11px system-ui';
+  ctx.lineWidth = 1;
+  for (const v of [lo + pad, 0, hi - pad]) {
+    ctx.beginPath(); ctx.moveTo(0, y(v)); ctx.lineTo(w, y(v)); ctx.stroke();
+    ctx.fillText(v.toFixed(Math.abs(hi) < 10 ? 2 : 0), 4, Math.min(h - 3, Math.max(11, y(v) - 3)));
+  }
+
+  ['--c1', '--c2', '--c3'].forEach((name, k) => {
+    ctx.strokeStyle = css.getPropertyValue(name);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    samples.forEach((s, i) => {
+      const x = i / (WINDOW_SAMPLES - 1) * w;
+      i ? ctx.lineTo(x, y(s[offset + k])) : ctx.moveTo(x, y(s[offset + k]));
+    });
+    ctx.stroke();
+  });
+}
+
+function frame() {
+  drawChart($('accel'), 0, 1.2);
+  drawChart($('gyro'), 3, 20);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+setInterval(() => {
+  const now = performance.now();
+  const hz = received / ((now - receivedAt) / 1000);
+  if (received > 0) $('rateNote').textContent = '实际接收速率约 ' + hz.toFixed(0) + ' Hz。';
+  else if (samples.length) $('rateNote').textContent = '数据已停止。';
+  received = 0; receivedAt = now;
+}, 2000);
+</script>
+</body>
+</html>
