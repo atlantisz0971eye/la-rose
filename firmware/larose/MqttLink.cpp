@@ -2,10 +2,12 @@
 #include <NetworkClientSecure.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
+#include "Camera.h"
 #include "Capabilities.h"
 #include "Demand.h"
 #include "Device.h"
 #include "Net.h"
+#include "Uploader.h"
 #include "secrets.h"
 
 namespace {
@@ -28,6 +30,52 @@ char topicCommand[64];
 uint32_t lastAttemptMs = 0;
 uint32_t lastStatusMs = 0;
 bool restartRequested = false;
+
+// A snapshot takes seconds (capture + upload), so the command handler only
+// records it and the main loop does the work outside the MQTT callback.
+struct PendingSnapshot {
+  bool active = false;
+  String commandId;
+  String size;
+};
+PendingSnapshot pendingSnapshot;
+
+void publishReply(JsonDocument &reply) {
+  String out;
+  serializeJson(reply, out);
+  mqtt.publish(topicReply, out.c_str());
+}
+
+void runPendingSnapshot() {
+  if (!pendingSnapshot.active) return;
+  pendingSnapshot.active = false;
+
+  JsonDocument reply;
+  reply["id"] = pendingSnapshot.commandId;
+
+  CameraFrame frame;
+  String mediaId, error;
+  uint32_t t0 = millis();
+  if (!Camera::capture(pendingSnapshot.size.c_str(), frame)) {
+    error = "capture failed";
+  } else {
+    if (Uploader::uploadJpeg(frame, mediaId, error)) {
+      JsonObject result = reply["result"].to<JsonObject>();
+      result["mediaId"] = mediaId;
+      result["width"] = frame.width;
+      result["height"] = frame.height;
+      result["bytes"] = frame.length;
+      result["ms"] = millis() - t0;
+    }
+    Camera::release(frame);
+  }
+
+  reply["ok"] = error.length() == 0;
+  if (error.length()) reply["error"] = error;
+  Serial.printf("[camera] snapshot command %s in %lu ms%s%s\n", error.length() ? "failed" : "uploaded",
+                (unsigned long)(millis() - t0), error.length() ? ": " : "", error.c_str());
+  publishReply(reply);
+}
 
 void handleDemand(const char *project, JsonDocument &doc) {
   Need need;
@@ -56,13 +104,27 @@ void handleCommand(JsonDocument &doc) {
   } else if (name == "restart") {
     reply["ok"] = true;
     restartRequested = true;
+  } else if (name == "snapshot") {
+    String size = doc["args"]["size"] | "VGA";
+    const char *problem = nullptr;
+    if (!Camera::present()) problem = "camera not available";
+    else if (!Camera::isValidSize(size.c_str())) problem = "size must be QVGA, VGA or SVGA";
+    else if (!Uploader::configured()) problem = "gateway not configured";
+    else if (pendingSnapshot.active) problem = "busy with another snapshot";
+
+    if (!problem) {
+      pendingSnapshot.active = true;
+      pendingSnapshot.commandId = id;
+      pendingSnapshot.size = size;
+      return;  // the reply is sent once the upload finishes
+    }
+    reply["ok"] = false;
+    reply["error"] = problem;
   } else {
     reply["ok"] = false;
     reply["error"] = "unknown command";
   }
-  String out;
-  serializeJson(reply, out);
-  mqtt.publish(topicReply, out.c_str());
+  publishReply(reply);
 }
 
 void onMessage(char *topic, byte *payload, unsigned int length) {
@@ -122,6 +184,7 @@ void MqttLink::loop() {
     if (!connect()) return;
   }
   mqtt.loop();
+  runPendingSnapshot();
 
   if (millis() - lastStatusMs > STATUS_INTERVAL_MS) publishStatus();
 
