@@ -61,8 +61,11 @@ http://<设备ID>.local
 | 接口 | 调用方 | 作用 |
 |---|---|---|
 | `POST /api/media` | 板子（设备 token） | 上传一张 JPEG，返回媒体 ID |
-| `GET /api/media/<id>` | 网页（网页 token） | 读取照片 |
-| `POST /api/describe` | 网页（网页 token） | 让 Gemini 描述照片 |
+| `GET /api/media/<id>` | 已登录的网页 | 读取照片 |
+| `POST /api/describe` | 已登录的网页 | 让 Gemini 描述照片 |
+| `GET / POST / DELETE /api/session` | 网页 | 查询登录状态、登录、退出 |
+
+网页登录和 Alex Workspace 是同一种方式：输入访问口令，网关签发一个 30 天有效的会话 cookie（httpOnly、SameSite=Strict），并把 MQTT 网页账号交给已登录的页面。其他服务（非浏览器）可以改用 `GATEWAY_WEB_TOKEN` 作为 Bearer token 访问照片和描述接口。
 
 本地运行：
 
@@ -70,13 +73,18 @@ http://<设备ID>.local
 cd gateway && npm install && npm run dev
 ```
 
-配置在 `gateway/.env.local`（不进 Git，模板见 `.env.example`）：两个 token，以及可选的 `GEMINI_API_KEY`（在 Google AI Studio 里创建；默认模型 `gemini-4-hydrogen`，可用 `GEMINI_MODEL` 改）。没有配置 Blob 存储时，照片保存在 `gateway/.data/` 下，仅用于开发。
+配置在 `gateway/.env.local`（不进 Git，模板见 `.env.example`）：
+
+- `GATEWAY_DEVICE_TOKEN`、`GATEWAY_WEB_TOKEN`：板子和其他服务用的 token。
+- `GATEWAY_ACCESS_KEY`：网页登录口令，至少 20 位。`GATEWAY_SESSION_SECRET`：签名会话用，至少 32 位。
+- `MQTT_WEB_HOST`、`MQTT_WEB_PORT`、`MQTT_WEB_USER`、`MQTT_WEB_PASS`：发给已登录网页的 MQTT 账号。
+- 可选的 `GEMINI_API_KEY`（在 Google AI Studio 里创建；默认模型 `gemini-4-hydrogen`，可用 `GEMINI_MODEL` 改）。没有配置 Blob 存储时，照片保存在 `gateway/.data/` 下，仅用于开发。
 
 打开 `http://localhost:3210` 就是测试网页：
 
-1. 输入网页账号（`larose-web`）的密码并连接，设备上线后会自动出现在列表里。
+1. 输入访问口令登录，页面会自动连接 MQTT，设备上线后出现在列表里。刷新页面不用重新登录。
 2. 勾选"需要 IMU"可看实时曲线；取消勾选或关闭页面后板子停止上报（异常断开时最长 30 秒后过期）。
-3. 在"摄像头"一栏填入 `GATEWAY_WEB_TOKEN`，点"拍照"：网页发指令，板子拍照上传到网关，网页显示照片和 AI 描述。
+3. 在"摄像头"一栏点"拍照"：网页发指令，板子拍照上传到网关，网页显示照片和 AI 描述。
 
 板子要能访问网关：本地开发时 `secrets.h` 里的 `GATEWAY_URL` 填这台电脑的局域网地址（如 `http://192.168.0.6:3210`），板子和电脑须在同一网络。电脑的局域网地址变了要改这个值并重新烧录。
 
@@ -88,5 +96,6 @@ cd gateway && npm install && npm run dev
 - 摄像头开机后一直保持初始化状态，不用时没有断电。
 - 实时预览是连续请求单张照片，不是视频流，帧率较低。
 - 网关尚未部署到 Vercel；Vercel Blob 存储那条代码路径没有运行过。
-- 网页 token 由使用者在页面里手动输入，还没有登录机制。
+- 登录接口没有限制尝试次数，安全性依赖访问口令足够长。
+- 其他域名下的网页项目还不能用会话登录（cookie 不跨站），接入方式待 JS SDK 阶段确定。
 - 麦克风尚未接入。

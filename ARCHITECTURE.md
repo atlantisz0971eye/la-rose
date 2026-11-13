@@ -67,7 +67,7 @@
 - `POST /api/media`：接收板子上传的照片，存入 Vercel Blob，返回媒体 ID（已实现；录音待 v0.3）。
 - `GET /api/media/<id>`：网页凭 token 读取照片。照片地址不直接暴露给网页（已实现）。
 - `POST /api/describe`：把照片交给视觉模型描述。大模型的 API key 只存在这里（已实现）。
-- `GET /api/mqtt-credentials`：给已登录的网页发放 MQTT 连接凭据，凭据不写进前端代码（未实现）。
+- `/api/session`：访问口令换会话 cookie，并给已登录的网页发放 MQTT 连接凭据，凭据不写进前端代码（已实现，方式与 Alex Workspace 相同）。
 
 ### 2.4 JS SDK
 
