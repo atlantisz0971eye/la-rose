@@ -17,3 +17,10 @@
 // Password for the local admin page (user name is "admin") and for the
 // setup hotspot. Must be at least 8 characters.
 #define ADMIN_PASS "change-me-please"
+
+// Device gateway that receives photos (optional; without it the "snapshot"
+// command reports an error). Use the deployed https:// address, or
+// http://<computer LAN address>:3210 for a dev gateway on your own network.
+// The token must match GATEWAY_DEVICE_TOKEN on the gateway.
+#define GATEWAY_URL ""
+#define GATEWAY_DEVICE_TOKEN ""
