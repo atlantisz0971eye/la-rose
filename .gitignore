@@ -1,0 +1,9 @@
+# Local credentials - never commit
+secrets.h
+
+# Build output
+build/
+
+# macOS / exFAT metadata
+.DS_Store
+._*
