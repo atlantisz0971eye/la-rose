@@ -31,6 +31,7 @@ const ROUTES = [
   { pattern: /^\/api\/media$/, module: './api/media.js' },
   { pattern: /^\/api\/media\/[^/]+$/, module: './api/media/[id].js' },
   { pattern: /^\/api\/describe$/, module: './api/describe.js' },
+  { pattern: /^\/api\/session$/, module: './api/session.js' },
 ];
 
 const STATIC_TYPES = {
@@ -62,7 +63,10 @@ async function handleApi(req, res, route, url) {
     body: hasBody ? await readBody(req) : undefined,
   });
   const response = await handler(request);
-  res.writeHead(response.status, Object.fromEntries(response.headers));
+  const headers = Object.fromEntries(response.headers);
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length) headers['set-cookie'] = cookies;
+  res.writeHead(response.status, headers);
   res.end(Buffer.from(await response.arrayBuffer()));
 }
 
