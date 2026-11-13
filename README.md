@@ -30,11 +30,11 @@ web/test/            协议测试网页
 或者用命令行（在仓库根目录执行）：
 
 ```bash
-arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3:CDCOnBoot=cdc firmware/larose
+arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3 firmware/larose
 ```
 
 ```bash
-arduino-cli upload -p /dev/cu.usbmodem101 --fqbn esp32:esp32:XIAO_ESP32S3:CDCOnBoot=cdc firmware/larose
+arduino-cli upload -p /dev/cu.usbmodem101 --fqbn esp32:esp32:XIAO_ESP32S3 firmware/larose
 ```
 
 上传失败并提示 `No serial data received` 时：拔掉 USB，按住板上的 B 键再插入，然后重新上传。
