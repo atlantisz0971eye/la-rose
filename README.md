@@ -62,7 +62,7 @@ http://<设备ID>.local
 |---|---|---|
 | `POST /api/media` | 板子（设备 token） | 上传一张 JPEG，返回媒体 ID |
 | `GET /api/media/<id>` | 网页（网页 token） | 读取照片 |
-| `POST /api/describe` | 网页（网页 token） | 让 Claude 描述照片 |
+| `POST /api/describe` | 网页（网页 token） | 让 Gemini 描述照片 |
 
 本地运行：
 
@@ -70,7 +70,7 @@ http://<设备ID>.local
 cd gateway && npm install && npm run dev
 ```
 
-配置在 `gateway/.env.local`（不进 Git，模板见 `.env.example`）：两个 token，以及可选的 `ANTHROPIC_API_KEY`。没有配置 Blob 存储时，照片保存在 `gateway/.data/` 下，仅用于开发。
+配置在 `gateway/.env.local`（不进 Git，模板见 `.env.example`）：两个 token，以及可选的 `GEMINI_API_KEY`（在 Google AI Studio 里创建；默认模型 `gemini-4-hydrogen`，可用 `GEMINI_MODEL` 改）。没有配置 Blob 存储时，照片保存在 `gateway/.data/` 下，仅用于开发。
 
 打开 `http://localhost:3210` 就是测试网页：
 

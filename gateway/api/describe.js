@@ -1,10 +1,10 @@
-// POST /api/describe - asks Claude to describe a stored image.
+// POST /api/describe - asks Gemini to describe a stored image.
 // Body: { "id": "<media id>", "prompt": "<optional question about the image>" }
-import Anthropic from '@anthropic-ai/sdk';
+import { ApiError, GoogleGenAI } from '@google/genai';
 import { json, preflight, requireToken } from '../lib/http.js';
 import { loadJpeg } from '../lib/storage.js';
 
-const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
 const DEFAULT_PROMPT =
   '这是一个可穿戴/桌面感知设备的摄像头刚拍下的画面。用两三句中文描述你看到的场景：有什么物体、人在做什么、环境如何。只描述看得到的内容，不确定的地方直接说不确定。';
 const MAX_PROMPT_CHARS = 2000;
@@ -16,8 +16,8 @@ export function OPTIONS() {
 export async function POST(request) {
   const denied = requireToken(request, 'GATEWAY_WEB_TOKEN');
   if (denied) return denied;
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return json(503, { ok: false, error: 'ANTHROPIC_API_KEY is not configured' });
+  if (!process.env.GEMINI_API_KEY) {
+    return json(503, { ok: false, error: 'GEMINI_API_KEY is not configured' });
   }
 
   let body;
@@ -32,48 +32,33 @@ export async function POST(request) {
   const image = await loadJpeg(String(body.id || ''));
   if (!image) return json(404, { ok: false, error: 'media not found' });
 
-  const client = new Anthropic();
+  const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   try {
-    const response = await client.beta.messages.create({
+    const interaction = await client.interactions.create({
       model: MODEL,
-      max_tokens: 16000,
-      // A short visual description does not need deep reasoning
-      output_config: { effort: 'low' },
-      // If a safety classifier declines, let the API retry on a fallback model
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'image',
-              source: { type: 'base64', media_type: 'image/jpeg', data: image.toString('base64') },
-            },
-            { type: 'text', text: prompt },
-          ],
-        },
+      // These are photos from someone's home: do not keep them on Google's
+      // side after the answer (interactions are stored by default).
+      store: false,
+      input: [
+        { type: 'text', text: prompt },
+        { type: 'image', data: image.toString('base64'), mime_type: 'image/jpeg' },
       ],
     });
 
-    if (response.stop_reason === 'refusal') {
-      return json(422, { ok: false, error: 'the model declined to describe this image' });
+    const text = (interaction.output_text || '').trim();
+    if (!text) {
+      return json(422, { ok: false, error: 'the model returned no description for this image' });
     }
-    const text = response.content
-      .filter(block => block.type === 'text')
-      .map(block => block.text)
-      .join('\n')
-      .trim();
-    return json(200, { ok: true, text, model: response.model });
+    return json(200, { ok: true, text, model: MODEL });
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) {
-      return json(502, { ok: false, error: 'the Anthropic API key was rejected' });
-    }
-    if (error instanceof Anthropic.RateLimitError) {
-      return json(429, { ok: false, error: 'rate limited by the model API, try again shortly' });
-    }
-    if (error instanceof Anthropic.APIError) {
-      console.error(`[describe] API error ${error.status}: ${error.message}`);
+    if (error instanceof ApiError) {
+      console.error(`[describe] Gemini API error ${error.status}: ${error.message}`);
+      if (error.status === 401 || error.status === 403) {
+        return json(502, { ok: false, error: 'the Gemini API key was rejected' });
+      }
+      if (error.status === 429) {
+        return json(429, { ok: false, error: 'rate limited by the model API, try again shortly' });
+      }
       return json(502, { ok: false, error: `model API error ${error.status}` });
     }
     throw error;
