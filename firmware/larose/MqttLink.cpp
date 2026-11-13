@@ -2,6 +2,7 @@
 #include <NetworkClientSecure.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
+#include "Capabilities.h"
 #include "Demand.h"
 #include "Device.h"
 #include "Net.h"
@@ -153,13 +154,7 @@ void MqttLink::publishStatus() {
   doc["ip"] = Net::ip();
   doc["uptime"] = millis() / 1000;
 
-  JsonObject caps = doc["capabilities"].to<JsonObject>();
-  if (Imu::present()) {
-    JsonArray rates = caps["imu"]["rates"].to<JsonArray>();
-    rates.add(10);
-    rates.add(50);
-    rates.add(100);
-  }
+  Capabilities::describe(doc["capabilities"].to<JsonObject>());
 
   JsonObject active = doc["active"].to<JsonObject>();
   Need need = Demand::effective();
