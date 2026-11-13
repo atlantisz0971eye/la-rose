@@ -2,9 +2,11 @@
 // secrets.h is git-ignored; never commit real credentials.
 #pragma once
 
-// 2.4 GHz network the board joins on boot (can be changed later in the admin page)
-#define WIFI_SSID "your-hotspot-name"
-#define WIFI_PASS "your-hotspot-password"
+// Optional default 2.4 GHz network. Leave both empty to configure WiFi from
+// the admin page instead: the board opens its "LaRose-xxxxxx" setup hotspot
+// on first boot, and whatever is saved there takes priority over these.
+#define WIFI_SSID ""
+#define WIFI_PASS ""
 
 // MQTT broker (EMQX Serverless), MQTT over TLS
 #define MQTT_HOST "p022afa2.ala.eu-central-1.emqxsl.com"
