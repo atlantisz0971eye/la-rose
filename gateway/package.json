@@ -1,0 +1,15 @@
+{
+  "name": "la-rose-gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev-server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
+    "@vercel/blob": "^2.9.0"
+  }
+}

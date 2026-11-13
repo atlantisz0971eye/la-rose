@@ -7,3 +7,9 @@ build/
 # macOS / exFAT metadata
 .DS_Store
 ._*
+
+# Gateway
+node_modules/
+.env.local
+.data/
+.vercel/
