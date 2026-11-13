@@ -83,4 +83,12 @@ void loop() {
     MqttLink::publishStatus();
   }
   sampleLoop();
+
+#ifdef LAROSE_IMU_DEBUG
+  static uint32_t lastDumpMs = 0;
+  if (millis() - lastDumpMs > 2000) {
+    lastDumpMs = millis();
+    Imu::debugDump();
+  }
+#endif
 }

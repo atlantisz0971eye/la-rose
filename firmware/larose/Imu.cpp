@@ -81,6 +81,23 @@ bool Imu::begin() {
   return true;
 }
 
+void Imu::debugDump() {
+  if (imuAddr == 0) {
+    Serial.println("[imu-debug] no sensor");
+    return;
+  }
+  uint8_t pwr = 0xFF, cfg = 0xFF, who = 0xFF, raw[14] = { 0 };
+  bool okPwr = readRegs(REG_PWR_MGMT_1, &pwr, 1);
+  bool okCfg = readRegs(REG_CONFIG, &cfg, 1);
+  bool okWho = readRegs(REG_WHO_AM_I, &who, 1);
+  bool okRaw = readRegs(REG_ACCEL_XOUT_H, raw, sizeof(raw));
+  Serial.printf("[imu-debug] pwr=%02X(%d) cfg=%02X(%d) who=%02X(%d) raw(%d)=", pwr, okPwr, cfg, okCfg, who, okWho, okRaw);
+  for (uint8_t b : raw) Serial.printf("%02X ", b);
+  ImuSample s;
+  if (read(s)) Serial.printf("-> a=%.3f,%.3f,%.3f g=%.2f,%.2f,%.2f", s.ax, s.ay, s.az, s.gx, s.gy, s.gz);
+  Serial.println();
+}
+
 uint32_t Imu::resetCount() {
   return resets;
 }
@@ -103,12 +120,13 @@ bool Imu::read(ImuSample &out) {
   uint8_t raw[14];
   if (!readRegs(REG_ACCEL_XOUT_H, raw, sizeof(raw))) return false;
 
-  auto word = [&raw](int i) { return (int16_t)((raw[i] << 8) | raw[i + 1]); };
-  out.ax = word(0) / ACCEL_LSB_PER_G;
-  out.ay = word(2) / ACCEL_LSB_PER_G;
-  out.az = word(4) / ACCEL_LSB_PER_G;
-  out.gx = word(8) / GYRO_LSB_PER_DPS;
-  out.gy = word(10) / GYRO_LSB_PER_DPS;
-  out.gz = word(12) / GYRO_LSB_PER_DPS;
+  // Not named `word`: Arduino.h defines a word() macro that would hijack the call.
+  auto be16 = [&raw](int i) { return (int16_t)((raw[i] << 8) | raw[i + 1]); };
+  out.ax = be16(0) / ACCEL_LSB_PER_G;
+  out.ay = be16(2) / ACCEL_LSB_PER_G;
+  out.az = be16(4) / ACCEL_LSB_PER_G;
+  out.gx = be16(8) / GYRO_LSB_PER_DPS;
+  out.gy = be16(10) / GYRO_LSB_PER_DPS;
+  out.gz = be16(12) / GYRO_LSB_PER_DPS;
   return true;
 }
