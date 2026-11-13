@@ -91,7 +91,7 @@ createServer(async (req, res) => {
     if (route) await handleApi(req, res, route, url);
     else await handleStatic(res, url.pathname);
   } catch (error) {
-    console.error('[dev-server]', error);
+    console.error('[dev-server]', error?.stack || error);
     if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: 'internal error' }));
   }

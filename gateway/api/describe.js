@@ -1,6 +1,6 @@
 // POST /api/describe - asks Gemini to describe a stored image.
 // Body: { "id": "<media id>", "prompt": "<optional question about the image>" }
-import { ApiError, GoogleGenAI } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import { json, preflight, requireToken } from '../lib/http.js';
 import { loadJpeg } from '../lib/storage.js';
 
@@ -32,7 +32,8 @@ export async function POST(request) {
   const image = await loadJpeg(String(body.id || ''));
   if (!image) return json(404, { ok: false, error: 'media not found' });
 
-  const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  // Image input is only available on the v1beta API; the SDK defaults to v1.
+  const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, apiVersion: 'v1beta' });
   try {
     const interaction = await client.interactions.create({
       model: MODEL,
@@ -51,7 +52,8 @@ export async function POST(request) {
     }
     return json(200, { ok: true, text, model: MODEL });
   } catch (error) {
-    if (error instanceof ApiError) {
+    // The SDK throws several error classes; all API failures carry an HTTP status.
+    if (typeof error?.status === 'number') {
       console.error(`[describe] Gemini API error ${error.status}: ${error.message}`);
       if (error.status === 401 || error.status === 403) {
         return json(502, { ok: false, error: 'the Gemini API key was rejected' });
