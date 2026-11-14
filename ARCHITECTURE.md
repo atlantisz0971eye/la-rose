@@ -106,7 +106,8 @@ alex/v1/{设备ID}/command/reply       板子 → 网页   指令执行结果
 {
   "online": true,
   "fw": "0.1.0",
-  "battery": null,
+  "battery": { "estimated": true, "percent": 83, "usedMah": 170, "capacityMah": 1000,
+               "external": false, "drawMa": 110, "hoursLeft": "7.5", "low": false, "brownouts": 0 },
   "rssi": -58,
   "capabilities": {
     "imu":    { "rates": [10, 50, 100] },
@@ -186,7 +187,7 @@ POST /api/wifi      修改 WiFi 设置
 | v0.1 | WiFi 与配网热点；本地后台（info、config、状态页）；MQTT 的 status、IMU telemetry、demand；测试网页 | 网页上实时看到 IMU 曲线；关闭网页 30 秒后 IMU 自动停止上报；后台能看到同样的状态 |
 | v0.2 | 摄像头：`snapshot` 指令、本地 `/snapshot` 与 `/stream`；设备网关的媒体上传与视觉模型 | 网页点一下，得到照片和模型的描述 |
 | v0.3 | 麦克风：录音上传、语音转文字 | 说一句话，网页显示文字 |
-| v0.4 | 电量检测（需加分压电阻）、睡眠与 IMU 中断唤醒 | 待机续航达到天级 |
+| v0.4 | 睡眠与 IMU 中断唤醒。电量已改为按耗电估算（未加分压电阻，读不到电压） | 待机续航达到天级 |
 | v0.5 | JS SDK 定型，接入第一个正式项目 | 新项目接入只需引入 SDK |
 
 ## 7. 待确认事项
