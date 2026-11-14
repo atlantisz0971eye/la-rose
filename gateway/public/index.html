@@ -83,6 +83,7 @@
       </select>
       <button id="ping" class="ghost" disabled>Ping</button>
       <button id="expiry" class="ghost" disabled>模拟异常断开</button>
+      <button id="batteryFull" class="ghost" disabled>电池已充满</button>
     </div>
     <p class="note" id="expiryNote" hidden></p>
     <dl id="status" style="margin-top:12px"></dl>
@@ -200,6 +201,7 @@ function renderDevices() {
   const ready = !!selected() && client && client.connected;
   $('needImu').disabled = $('rate').disabled = $('ping').disabled = !ready;
   $('expiry').disabled = !ready || !$('needImu').checked || expiryTestFrom !== null;
+  $('batteryFull').disabled = !ready;
   const status = devices.get(selected());
   const hasCamera = !!(status && status.online && status.capabilities && status.capabilities.camera);
   $('snap').disabled = !ready || !hasCamera || snaps.size > 0;
@@ -225,7 +227,7 @@ function renderStatus() {
       ['固件版本', s.fw],
       ['IP 地址', s.ip],
       ['信号强度', s.rssi + ' dBm'],
-      ['电量', s.battery === null ? '未接入检测' : s.battery + '%'],
+      ['电量（估算）', describeBattery(s.battery)],
       ['能力', Object.keys(s.capabilities || {}).join('、') || '无'],
       ['IMU 上报', imu ? '开启，设定 ' + imu.rate + ' Hz，设备实测 ' + (imu.measured ?? '?') + ' Hz' : '关闭'],
       ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[s.manual] || s.manual],
@@ -403,6 +405,24 @@ $('device').onchange = () => {
   if ($('live').checked) { stopLive('已切换设备，实时画面已关闭。'); }
   samples.length = 0;
   renderDevices();
+};
+
+// The board cannot measure its battery; it counts assumed consumption since
+// the last time it was told the battery was full.
+function describeBattery(b) {
+  if (!b || typeof b !== 'object') return '固件不支持';
+  let text = '约 ' + b.percent + '%';
+  if (b.external) text += '，USB 已连接电脑';
+  else if (b.hoursLeft !== undefined) text += '，按当前耗电约剩 ' + b.hoursLeft + ' 小时';
+  if (b.low) text += '（电量低）';
+  return text;
+}
+
+$('batteryFull').onclick = () => {
+  const id = 'b' + Date.now();
+  pings.set(id, performance.now());
+  client.publish(topic('command'), JSON.stringify({ id, name: 'battery_full' }));
+  log('已告知设备电池已充满，估算从 100% 重新计数');
 };
 
 $('ping').onclick = () => {
