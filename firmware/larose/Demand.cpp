@@ -5,6 +5,7 @@ const size_t MAX_PROJECTS = 8;
 const uint32_t MIN_TTL_SEC = 5;
 const uint32_t MAX_TTL_SEC = 300;
 const uint16_t SUPPORTED_RATES[] = { 10, 50, 100 };
+const uint8_t SUPPORTED_CAMERA_FPS[] = { 1, 2, 5 };
 
 struct Entry {
   bool used = false;
@@ -36,20 +37,34 @@ Entry *find(const char *project) {
   }
   return nullptr;
 }
+
+template<typename T, size_t N>
+T roundUp(const T (&supported)[N], uint32_t requested) {
+  for (T value : supported) {
+    if (requested <= value) return value;
+  }
+  return supported[N - 1];
+}
 }
 
 uint16_t Demand::normalizeRate(uint32_t requested) {
-  for (uint16_t rate : SUPPORTED_RATES) {
-    if (requested <= rate) return rate;
-  }
-  return SUPPORTED_RATES[sizeof(SUPPORTED_RATES) / sizeof(SUPPORTED_RATES[0]) - 1];
+  return roundUp(SUPPORTED_RATES, requested);
+}
+
+uint8_t Demand::normalizeCameraFps(uint32_t requested) {
+  return roundUp(SUPPORTED_CAMERA_FPS, requested);
+}
+
+// Streaming is limited to the two smallest sizes to keep frames small.
+const char *Demand::normalizeCameraSize(const char *requested) {
+  return requested && strcasecmp(requested, "VGA") == 0 ? "VGA" : "QVGA";
 }
 
 void Demand::set(const char *project, const Need &need, uint32_t ttlSec) {
   prune();
   Entry *e = find(project);
 
-  if (!need.imu || ttlSec == 0) {
+  if (!need.any() || ttlSec == 0) {
     if (e) e->used = false;
     return;
   }
@@ -65,8 +80,16 @@ void Demand::set(const char *project, const Need &need, uint32_t ttlSec) {
 
   e->used = true;
   strlcpy(e->project, project, sizeof(e->project));
-  e->need = need;
-  e->need.imuRate = normalizeRate(need.imuRate);
+  e->need = Need();
+  if (need.imu) {
+    e->need.imu = true;
+    e->need.imuRate = normalizeRate(need.imuRate);
+  }
+  if (need.camera) {
+    e->need.camera = true;
+    e->need.cameraFps = normalizeCameraFps(need.cameraFps);
+    strlcpy(e->need.cameraSize, normalizeCameraSize(need.cameraSize), sizeof(e->need.cameraSize));
+  }
   e->startMs = millis();
   e->ttlMs = constrain(ttlSec, MIN_TTL_SEC, MAX_TTL_SEC) * 1000UL;
 }
@@ -96,24 +119,36 @@ Need Demand::effective() {
   prune();
   Need result;
 
-  if (manual == ManualMode::Off) return result;
-  if (manual == ManualMode::On) {
+  // Union of all live demands: the most demanding request wins
+  for (const Entry &e : entries) {
+    if (!e.used) continue;
+    if (e.need.imu) {
+      result.imu = true;
+      if (e.need.imuRate > result.imuRate) result.imuRate = e.need.imuRate;
+    }
+    if (e.need.camera) {
+      result.camera = true;
+      if (e.need.cameraFps > result.cameraFps) result.cameraFps = e.need.cameraFps;
+      if (result.cameraSize[0] == '\0' || strcmp(e.need.cameraSize, "VGA") == 0) {
+        strlcpy(result.cameraSize, e.need.cameraSize, sizeof(result.cameraSize));
+      }
+    }
+  }
+
+  // The manual override replaces only the IMU part
+  if (manual == ManualMode::Off) {
+    result.imu = false;
+    result.imuRate = 0;
+  } else if (manual == ManualMode::On) {
     result.imu = true;
     result.imuRate = manualImuRate;
-    return result;
-  }
-  // Auto: union of all live demands, highest requested rate wins
-  for (const Entry &e : entries) {
-    if (!e.used || !e.need.imu) continue;
-    result.imu = true;
-    if (e.need.imuRate > result.imuRate) result.imuRate = e.need.imuRate;
   }
   return result;
 }
 
 bool Demand::pollChanged() {
   Need now = effective();
-  if (now.imu == lastEffective.imu && now.imuRate == lastEffective.imuRate) return false;
+  if (now == lastEffective) return false;
   lastEffective = now;
   return true;
 }
@@ -125,6 +160,11 @@ void Demand::describe(JsonArray out) {
     JsonObject item = out.add<JsonObject>();
     item["project"] = e.project;
     item["ttlLeft"] = (e.ttlMs - (millis() - e.startMs)) / 1000;
-    item["need"]["imu"]["rate"] = e.need.imuRate;
+    JsonObject need = item["need"].to<JsonObject>();
+    if (e.need.imu) need["imu"]["rate"] = e.need.imuRate;
+    if (e.need.camera) {
+      need["camera"]["fps"] = e.need.cameraFps;
+      need["camera"]["size"] = e.need.cameraSize;
+    }
   }
 }

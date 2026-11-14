@@ -8,6 +8,19 @@
 struct Need {
   bool imu = false;
   uint16_t imuRate = 0;  // Hz, one of the supported rates when imu is true
+
+  // Live camera stream (frames pushed over MQTT, nothing stored).
+  bool camera = false;
+  uint8_t cameraFps = 0;       // one of the supported frame rates
+  char cameraSize[8] = "";     // "QVGA" or "VGA"
+
+  bool any() const {
+    return imu || camera;
+  }
+  bool operator==(const Need &other) const {
+    return imu == other.imu && imuRate == other.imuRate && camera == other.camera
+           && cameraFps == other.cameraFps && strcmp(cameraSize, other.cameraSize) == 0;
+  }
 };
 
 enum class ManualMode : uint8_t { Auto, On, Off };
@@ -17,6 +30,7 @@ namespace Demand {
 // ttl of 0, removes the project's entry.
 void set(const char *project, const Need &need, uint32_t ttlSec);
 
+// Manual override for IMU reporting only; the camera stream is always demand-driven.
 void setManual(ManualMode mode, uint16_t rate);
 ManualMode manualMode();
 uint16_t manualRate();
@@ -28,8 +42,10 @@ Need effective();
 // Returns true once each time the effective config has changed.
 bool pollChanged();
 
-// Rounds a requested rate up to the nearest supported one.
+// Rounds requested values to the nearest supported ones.
 uint16_t normalizeRate(uint32_t requested);
+uint8_t normalizeCameraFps(uint32_t requested);
+const char *normalizeCameraSize(const char *requested);
 
 // Fills `out` with the list of live demands, for status and the admin API.
 void describe(JsonArray out);
