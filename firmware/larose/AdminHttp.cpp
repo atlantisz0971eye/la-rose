@@ -9,6 +9,7 @@
 #include "Imu.h"
 #include "MqttLink.h"
 #include "Net.h"
+#include "Sampler.h"
 #include "Settings.h"
 #include "secrets.h"
 
@@ -49,6 +50,8 @@ void handleInfo() {
   wifi["ssid"] = Net::ssid();
   wifi["ip"] = Net::ip();
   wifi["rssi"] = Net::rssi();
+  wifi["wanted"] = Net::wantedSsid();
+  wifi["joinError"] = Net::joinError();
 
   JsonObject mqtt = doc["mqtt"].to<JsonObject>();
   mqtt["host"] = MqttLink::host();
@@ -73,7 +76,10 @@ void handleGetConfig() {
   JsonDocument doc;
   JsonObject active = doc["active"].to<JsonObject>();
   Need need = Demand::effective();
-  if (need.imu && Imu::present()) active["imu"]["rate"] = need.imuRate;
+  if (need.imu && Imu::present()) {
+    active["imu"]["rate"] = need.imuRate;
+    active["imu"]["measured"] = Sampler::measuredHz();
+  }
 
   doc["manual"]["imu"]["mode"] = Demand::manualModeName();
   doc["manual"]["imu"]["rate"] = Demand::manualRate();
@@ -116,6 +122,16 @@ void handleImu() {
     doc["gz"] = s.gz;
   }
   sendJson(200, doc);
+}
+
+// GET /api/wifi/scan -> nearby networks, strongest first (takes a few seconds)
+void handleWifiScan() {
+  if (!authorized()) return;
+  JsonDocument doc;
+  bool ok = Net::scan(doc["networks"].to<JsonArray>());
+  doc["ok"] = ok;
+  if (!ok) doc["error"] = "scan failed";
+  sendJson(ok ? 200 : 500, doc);
 }
 
 // GET /snapshot?size=VGA -> one JPEG frame
@@ -166,6 +182,7 @@ void AdminHttp::begin() {
   server.on("/api/imu", HTTP_GET, handleImu);
   server.on("/snapshot", HTTP_GET, handleSnapshot);
   server.on("/api/wifi", HTTP_POST, handleWifi);
+  server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.onNotFound([]() {
     sendError(404, "not found");
   });

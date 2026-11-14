@@ -7,6 +7,7 @@
 #include "Demand.h"
 #include "Device.h"
 #include "Net.h"
+#include "Sampler.h"
 #include "Uploader.h"
 #include "secrets.h"
 
@@ -221,7 +222,10 @@ void MqttLink::publishStatus() {
 
   JsonObject active = doc["active"].to<JsonObject>();
   Need need = Demand::effective();
-  if (need.imu && Imu::present()) active["imu"]["rate"] = need.imuRate;
+  if (need.imu && Imu::present()) {
+    active["imu"]["rate"] = need.imuRate;
+    active["imu"]["measured"] = Sampler::measuredHz();
+  }
 
   doc["manual"] = Demand::manualModeName();
   Demand::describe(doc["demands"].to<JsonArray>());

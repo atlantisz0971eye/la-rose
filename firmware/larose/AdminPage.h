@@ -96,6 +96,11 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
 
   <section>
     <h2>WiFi 设置</h2>
+    <p class="note" id="joinNote" hidden></p>
+    <div class="row" style="margin-bottom:8px">
+      <button id="scan" type="button">扫描附近的 WiFi</button>
+      <select id="networks" hidden aria-label="扫描到的网络"></select>
+    </div>
     <div class="row">
       <input id="ssid" placeholder="网络名称（仅支持 2.4G）" autocomplete="off">
       <input id="pass" type="password" placeholder="密码" autocomplete="new-password">
@@ -145,12 +150,23 @@ async function refresh() {
       ['可用内存', Math.round(info.heap / 1024) + ' KB'],
     ]);
 
+    const reasons = {
+      not_found: '找不到这个网络。名称必须逐字符一致（注意撇号、大小写、空格），并且是 2.4G。建议用下面的扫描来选择。',
+      wrong_password: '密码不正确。',
+      failed: '连接失败。',
+    };
+    const joinNote = $('joinNote');
+    joinNote.hidden = !info.wifi.joinError;
+    if (info.wifi.joinError) {
+      joinNote.textContent = '上次连接“' + info.wifi.wanted + '”失败：' + (reasons[info.wifi.joinError] || info.wifi.joinError);
+    }
+
     cameraReady = info.camera.present;
     if (!cameraReady) $('shotNote').textContent = '没有检测到摄像头。';
 
     const imuOn = cfg.active.imu;
     fillList($('active'), [
-      ['IMU 上报', imuOn ? '开启，' + imuOn.rate + ' Hz' : '关闭'],
+      ['IMU 上报', imuOn ? '开启，设定 ' + imuOn.rate + ' Hz，实际 ' + imuOn.measured + ' Hz' : '关闭'],
       ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[cfg.manual.imu.mode]],
     ]);
     const list = $('demands');
@@ -233,6 +249,40 @@ $('apply').onclick = async () => {
   $('cfgNote').textContent = res.ok ? '已应用。' : '应用失败：' + (res.error || '');
   formDirty = false;
   refresh();
+};
+
+$('scan').onclick = async () => {
+  const button = $('scan');
+  button.disabled = true;
+  button.textContent = '扫描中…';
+  try {
+    const res = await api('/api/wifi/scan');
+    const select = $('networks');
+    select.replaceChildren();
+    if (!res.ok || res.networks.length === 0) {
+      $('wifiNote').textContent = res.ok ? '没有扫描到网络。' : '扫描失败，请重试。';
+      select.hidden = true;
+    } else {
+      select.append(new Option('选择一个网络（共 ' + res.networks.length + ' 个）', ''));
+      for (const n of res.networks) {
+        select.append(new Option(n.ssid + '　' + n.rssi + ' dBm' + (n.secure ? '' : '　开放'), n.ssid));
+      }
+      select.hidden = false;
+      $('wifiNote').textContent = '从列表里选择后，名称会自动填好，只需要输入密码。';
+    }
+  } catch (e) {
+    // The board's radio leaves the channel while scanning, so the request can drop
+    $('wifiNote').textContent = '扫描时连接中断，请再点一次。';
+  } finally {
+    button.disabled = false;
+    button.textContent = '扫描附近的 WiFi';
+  }
+};
+
+$('networks').onchange = () => {
+  if (!$('networks').value) return;
+  $('ssid').value = $('networks').value;
+  $('pass').focus();
 };
 
 $('saveWifi').onclick = async () => {
