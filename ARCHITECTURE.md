@@ -86,7 +86,7 @@ device.command('snapshot')
 
 ```
 alex/v1/{设备ID}/status              板子 → 网页   保留消息 + 遗嘱
-alex/v1/{设备ID}/telemetry/{能力}     板子 → 网页   连续数据
+alex/v1/{设备ID}/telemetry/{能力}     板子 → 网页   连续数据（imu 为 JSON；camera 为一帧原始 JPEG）
 alex/v1/{设备ID}/event/{类型}         板子 → 网页   离散事件
 alex/v1/{设备ID}/demand/{项目ID}      网页 → 板子   项目的功能需求
 alex/v1/{设备ID}/command             网页 → 板子   一次性指令
@@ -126,7 +126,7 @@ alex/v1/{设备ID}/command/reply       板子 → 网页   指令执行结果
 `demand/{项目ID}`（带有效期，网页打开期间定时续期）：
 
 ```json
-{ "ttl": 30, "need": { "imu": { "rate": 50 } } }
+{ "ttl": 30, "need": { "imu": { "rate": 50 }, "camera": { "fps": 2, "size": "QVGA" } } }
 ```
 
 `command` 与 `command/reply`（用 `id` 对应请求和结果）：
@@ -135,6 +135,16 @@ alex/v1/{设备ID}/command/reply       板子 → 网页   指令执行结果
 { "id": "c1", "name": "snapshot", "args": { "size": "VGA" } }
 { "id": "c1", "ok": true, "result": { "mediaId": "…", "width": 640, "height": 480, "bytes": 23456, "ms": 850 } }
 ```
+
+摄像头有两个互相独立的接口：
+
+| | 实时画面 | 拍照 |
+|---|---|---|
+| 触发方式 | 需求 `need.camera`，带有效期，按需持续推送 | 指令 `snapshot`，一次一张 |
+| 传输 | MQTT 主题 `telemetry/camera`，每条消息是一帧 JPEG | HTTPS 上传到设备网关 |
+| 是否保存 | 不保存 | 存入网关的私有存储，按保留期清理 |
+| AI | 不经过 | 可交给视觉模型描述 |
+| 尺寸 | QVGA、VGA；帧率 1、2、5 | QVGA、VGA、SVGA |
 
 ### 3.3 需求合并规则
 
