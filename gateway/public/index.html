@@ -80,7 +80,9 @@
         <option value="100">100 Hz</option>
       </select>
       <button id="ping" class="ghost" disabled>Ping</button>
+      <button id="expiry" class="ghost" disabled>模拟异常断开</button>
     </div>
+    <p class="note" id="expiryNote" hidden></p>
     <dl id="status" style="margin-top:12px"></dl>
   </section>
 
@@ -133,7 +135,9 @@ let client = null;
 let renewTimer = null;
 const devices = new Map();   // deviceId -> last status
 const samples = [];          // [ax, ay, az, gx, gy, gz]
-let received = 0, receivedAt = performance.now();
+const batches = [];          // recent telemetry batches: device start time and sample count
+let lastDemandAt = 0;        // when this page last asked for the IMU
+let expiryTestFrom = null;   // set while testing that an unrenewed demand expires
 const pings = new Map();     // command id -> send time
 const snaps = new Map();     // command id -> send time
 
@@ -165,6 +169,7 @@ function renderDevices() {
   if (devices.has(current)) select.value = current;
   const ready = !!selected() && client && client.connected;
   $('needImu').disabled = $('rate').disabled = $('ping').disabled = !ready;
+  $('expiry').disabled = !ready || !$('needImu').checked || expiryTestFrom !== null;
   const status = devices.get(selected());
   const hasCamera = !!(status && status.online && status.capabilities && status.capabilities.camera);
   $('snap').disabled = !ready || !hasCamera || snaps.size > 0;
@@ -185,7 +190,7 @@ function renderStatus() {
       ['信号强度', s.rssi + ' dBm'],
       ['电量', s.battery === null ? '未接入检测' : s.battery + '%'],
       ['能力', Object.keys(s.capabilities || {}).join('、') || '无'],
-      ['IMU 上报', imu ? '开启，' + imu.rate + ' Hz' : '关闭'],
+      ['IMU 上报', imu ? '开启，设定 ' + imu.rate + ' Hz，设备实测 ' + (imu.measured ?? '?') + ' Hz' : '关闭'],
       ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[s.manual] || s.manual],
       ['需求来源', (s.demands || []).map(d => d.project).join('、') || '无'],
     );
@@ -204,9 +209,11 @@ function publishDemand() {
     ? { ttl: DEMAND_TTL_SEC, need: { imu: { rate: Number($('rate').value) } } }
     : { ttl: 0, need: {} };
   client.publish(topic('demand/' + PROJECT_ID), JSON.stringify(body));
+  if (wanted) lastDemandAt = performance.now();
 }
 
 function updateDemandLoop() {
+  endExpiryTest();
   clearInterval(renewTimer);
   publishDemand();
   if ($('needImu').checked) renewTimer = setInterval(publishDemand, DEMAND_RENEW_MS);
@@ -224,6 +231,7 @@ function onMessage(t, payload) {
     const known = devices.has(id);
     devices.set(id, data);
     if (!known) log('发现设备 ' + id);
+    if (id === selected()) checkExpiryTest(data);
     renderDevices();
     if (!known && devices.size === 1) { $('device').value = id; renderDevices(); }
   } else if (id !== selected()) {
@@ -231,7 +239,7 @@ function onMessage(t, payload) {
   } else if (suffix === 'telemetry/imu') {
     for (const s of data.samples) samples.push(s);
     if (samples.length > WINDOW_SAMPLES) samples.splice(0, samples.length - WINDOW_SAMPLES);
-    received += data.samples.length;
+    batches.push({ t0: data.t0, count: data.samples.length, at: performance.now() });
   } else if (suffix === 'command/reply' && snaps.has(data.id)) {
     const sent = snaps.get(data.id);
     snaps.delete(data.id);
@@ -450,13 +458,55 @@ function frame() {
 }
 requestAnimationFrame(frame);
 
+// Sampling rate from the board's own timestamps. Counting arrivals per wall
+// clock interval is off by a whole batch whenever one lands just inside or
+// outside the window, which is what made 50 Hz read as 55 Hz.
+const RATE_WINDOW_MS = 6000;
 setInterval(() => {
   const now = performance.now();
-  const hz = received / ((now - receivedAt) / 1000);
-  if (received > 0) $('rateNote').textContent = '实际接收速率约 ' + hz.toFixed(0) + ' Hz。';
-  else if (samples.length) $('rateNote').textContent = '数据已停止。';
-  received = 0; receivedAt = now;
-}, 2000);
+  while (batches.length && now - batches[0].at > RATE_WINDOW_MS) batches.shift();
+  if (batches.length === 0) {
+    if (samples.length) $('rateNote').textContent = '数据已停止。';
+    return;
+  }
+  const spanMs = batches[batches.length - 1].t0 - batches[0].t0;
+  if (batches.length < 3 || spanMs <= 0) return;
+  // The last batch's samples fall after the span's end, so leave them out
+  const counted = batches.slice(0, -1).reduce((sum, b) => sum + b.count, 0);
+  $('rateNote').textContent = '按设备时间戳计算，采样率约 ' + (counted / (spanMs / 1000)).toFixed(1) + ' Hz。';
+}, 1000);
+
+// Expiry test: stop renewing without telling the board, as a crashed tab or
+// a dropped connection would, and time how long it keeps reporting.
+function endExpiryTest() {
+  expiryTestFrom = null;
+  $('expiryNote').hidden = true;
+}
+
+$('expiry').onclick = () => {
+  clearInterval(renewTimer);
+  expiryTestFrom = lastDemandAt;
+  $('expiryNote').hidden = false;
+  renderDevices();
+  log('已停止续期，等待板子自动停止上报');
+};
+
+function checkExpiryTest(status) {
+  if (expiryTestFrom === null || (status.active && status.active.imu)) return;
+  const seconds = ((performance.now() - expiryTestFrom) / 1000).toFixed(1);
+  const message = '板子在最后一次续期后 ' + seconds + ' 秒自动停止了上报（设计上限 ' + DEMAND_TTL_SEC + ' 秒）。';
+  log(message);
+  expiryTestFrom = null;
+  $('needImu').checked = false;
+  $('expiryNote').textContent = message;
+  renderDevices();
+}
+
+setInterval(() => {
+  if (expiryTestFrom === null) return;
+  const seconds = Math.round((performance.now() - expiryTestFrom) / 1000);
+  $('expiryNote').textContent = '已停止续期 ' + seconds + ' 秒，板子仍在上报。应在 ' + DEMAND_TTL_SEC + ' 秒内自动停止。';
+}, 500);
 </script>
 </body>
 </html>
