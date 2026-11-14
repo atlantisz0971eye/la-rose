@@ -1,6 +1,6 @@
 // POST /api/media - the board uploads one JPEG, gets back a media id.
 import { json, preflight, requireToken } from '../lib/http.js';
-import { saveJpeg } from '../lib/storage.js';
+import { pruneExpired, saveJpeg } from '../lib/storage.js';
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -26,5 +26,13 @@ export async function POST(request) {
   const id = await saveJpeg(bytes);
   const device = request.headers.get('x-device-id') || 'unknown';
   console.log(`[media] stored ${id} from ${device}, ${bytes.length} bytes`);
+
+  // Housekeeping must never fail an upload that already succeeded
+  try {
+    const removed = await pruneExpired();
+    if (removed) console.log(`[media] removed ${removed} expired item(s)`);
+  } catch (error) {
+    console.error('[media] cleanup failed:', error?.message || error);
+  }
   return json(201, { ok: true, id, bytes: bytes.length });
 }
