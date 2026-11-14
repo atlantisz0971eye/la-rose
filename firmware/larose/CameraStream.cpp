@@ -1,6 +1,7 @@
 #include "CameraStream.h"
 #include "Camera.h"
 #include "Demand.h"
+#include "MediaGate.h"
 #include "MqttLink.h"
 
 namespace {
@@ -27,7 +28,7 @@ void CameraStream::loop() {
   tickRateWindow(now);
 
   Need need = Demand::effective();
-  if (!need.camera || !Camera::present() || !MqttLink::connected()) return;
+  if (!need.camera || !MediaGate::enabled() || !Camera::present() || !MqttLink::connected()) return;
 
   if ((int32_t)(now - nextFrameMs) < 0) return;
   // Never queue up missed frames: a slow link just lowers the frame rate

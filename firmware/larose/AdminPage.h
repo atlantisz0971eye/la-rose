@@ -57,6 +57,32 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
     <p class="note" id="imuNote"></p>
   </section>
 
+  <section>
+    <h2>环境感知</h2>
+    <dl id="ambient"></dl>
+    <div class="row" style="margin-top:12px">
+      <button id="ambientRead" type="button">读取一次</button>
+      <label class="check"><input type="checkbox" id="ambientAuto">每 2 秒刷新</label>
+    </div>
+    <p class="note">这些数值在板子上算出来，画面和声音本身不会发出去。亮度和响度是相对值，色温是未校准的估算，适合看变化和比较。</p>
+  </section>
+
+  <section>
+    <h2>媒体功能</h2>
+    <dl id="media"></dl>
+    <div class="row" style="margin-top:12px">
+      <select id="mediaMinutes" aria-label="开启时长">
+        <option value="10">开启 10 分钟</option>
+        <option value="30">开启 30 分钟</option>
+        <option value="60">开启 60 分钟</option>
+      </select>
+      <button id="mediaOn" type="button">开启</button>
+      <button id="mediaOff" type="button">立即关闭</button>
+      <label class="check"><input type="checkbox" id="mediaRemote">允许从网页远程开启</label>
+    </div>
+    <p class="note">媒体功能指会把画面或声音原样发出板子的功能：网页触发的拍照、实时画面。每次开机默认关闭，到时间自动关回。这里的本地拍照预览不受影响。</p>
+  </section>
+
   <section id="cameraBox">
     <h2>摄像头</h2>
     <img id="shot" alt="摄像头画面">
@@ -161,6 +187,13 @@ async function refresh() {
       ['摄像头', info.camera.present ? '已识别（' + info.camera.sensor + '）' : '未找到'],
       ['可用内存', Math.round(info.heap / 1024) + ' KB'],
     ]);
+
+    const m = info.media;
+    fillList($('media'), [
+      ['当前状态', m.enabled ? '已开启，剩余 ' + Math.ceil(m.remainingSec / 60) + ' 分钟' : '关闭'],
+      ['远程开启', m.remoteAllowed ? '允许' : '禁止（只能在这里开启）'],
+    ]);
+    if (document.activeElement !== $('mediaRemote')) $('mediaRemote').checked = m.remoteAllowed;
 
     const b = info.battery;
     const rows = [
@@ -281,6 +314,42 @@ $('apply').onclick = async () => {
   formDirty = false;
   refresh();
 };
+
+async function postMedia(body) {
+  await api('/api/media', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  refresh();
+}
+$('mediaOn').onclick = () => postMedia({ enabled: true, minutes: Number($('mediaMinutes').value) });
+$('mediaOff').onclick = () => postMedia({ enabled: false });
+$('mediaRemote').onchange = () => postMedia({ allowRemote: $('mediaRemote').checked });
+
+let ambientBusy = false;
+async function readAmbient() {
+  if (ambientBusy) return;
+  ambientBusy = true;
+  try {
+    const a = await api('/api/ambient');
+    const rows = [];
+    if (a.light) {
+      rows.push(['亮度（相对值）', a.light.level === null ? '这个摄像头型号不支持' : a.light.level]);
+      rows.push(['色温（估算）', a.light.cct === null ? '画面太暗或实时画面占用中' : '约 ' + a.light.cct + ' K']);
+    } else {
+      rows.push(['光线', '没有摄像头或读取失败']);
+    }
+    if (a.sound) {
+      rows.push(['响度（相对值）', a.sound.db + ' dB']);
+      rows.push(['主频率', a.sound.peakHz === null ? '没有明显的音调' : a.sound.peakHz + ' Hz']);
+      rows.push(['频谱重心', a.sound.centroidHz === null ? '—' : a.sound.centroidHz + ' Hz']);
+    } else {
+      rows.push(['声音', '没有麦克风或读取失败']);
+    }
+    rows.push(['读取时间', new Date().toLocaleTimeString()]);
+    fillList($('ambient'), rows);
+  } catch (e) { /* the next read retries */ }
+  ambientBusy = false;
+}
+$('ambientRead').onclick = readAmbient;
+setInterval(() => { if ($('ambientAuto').checked) readAmbient(); }, 2000);
 
 async function postBattery(body, done) {
   const res = await api('/api/battery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

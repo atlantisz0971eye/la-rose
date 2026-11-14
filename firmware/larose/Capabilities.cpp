@@ -1,6 +1,7 @@
 #include "Capabilities.h"
 #include "Camera.h"
 #include "Imu.h"
+#include "Mic.h"
 
 void Capabilities::describe(JsonObject out) {
   if (Imu::present()) {
@@ -23,5 +24,16 @@ void Capabilities::describe(JsonObject out) {
     JsonArray streamSizes = stream["sizes"].to<JsonArray>();
     streamSizes.add("QVGA");
     streamSizes.add("VGA");
+  }
+  // Ambient sensing: numbers only, never gated by the media switch
+  if (Camera::present() || Mic::present()) {
+    JsonObject ambient = out["ambient"].to<JsonObject>();
+    ambient["light"] = Camera::present();
+    ambient["sound"] = Mic::present();
+    JsonArray periods = ambient["periods"].to<JsonArray>();
+    periods.add(1);
+    periods.add(2);
+    periods.add(5);
+    periods.add(10);
   }
 }

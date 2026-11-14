@@ -8,6 +8,8 @@
 #include "Capabilities.h"
 #include "Demand.h"
 #include "Device.h"
+#include "MediaGate.h"
+#include "Mic.h"
 #include "Net.h"
 #include "Sampler.h"
 #include "Uploader.h"
@@ -20,6 +22,8 @@ const uint16_t MQTT_BUFFER_SIZE = 2048;
 const uint32_t DEFAULT_TTL_SEC = 30;
 const uint16_t DEFAULT_IMU_RATE = 50;
 const uint8_t DEFAULT_CAMERA_FPS = 2;
+const uint8_t DEFAULT_AMBIENT_PERIOD = 1;
+const uint16_t DEFAULT_MEDIA_MINUTES = 10;
 const size_t FRAME_CHUNK_BYTES = 1024;
 
 NetworkClientSecure tls;
@@ -29,6 +33,7 @@ char base[40];         // "alex/v1/<device id>"
 char topicStatus[64];
 char topicImu[64];
 char topicCamera[64];
+char topicAmbient[64];
 char topicReply[64];
 char topicDemandSub[64];
 char topicCommand[64];
@@ -104,6 +109,14 @@ void handleDemand(const char *project, JsonDocument &doc) {
     need.cameraFps = DEFAULT_CAMERA_FPS;
     strlcpy(need.cameraSize, "QVGA", sizeof(need.cameraSize));
   }
+  JsonVariant ambient = doc["need"]["ambient"];
+  if (ambient.is<JsonObject>()) {
+    need.ambient = true;
+    need.ambientPeriod = ambient["period"] | DEFAULT_AMBIENT_PERIOD;
+  } else if (ambient.is<bool>() && ambient.as<bool>()) {
+    need.ambient = true;
+    need.ambientPeriod = DEFAULT_AMBIENT_PERIOD;
+  }
   uint32_t ttl = doc["ttl"] | DEFAULT_TTL_SEC;
   Demand::set(project, need, ttl);
 }
@@ -121,6 +134,22 @@ void handleCommand(JsonDocument &doc) {
   } else if (name == "restart") {
     reply["ok"] = true;
     restartRequested = true;
+  } else if (name == "media") {
+    // {"enable": true, "minutes": 10} switches raw pictures and sound on for
+    // a limited time; {"enable": false} switches them off again.
+    if (doc["args"]["enable"] | false) {
+      uint16_t minutes = doc["args"]["minutes"] | DEFAULT_MEDIA_MINUTES;
+      if (MediaGate::enable(minutes, true)) {
+        reply["ok"] = true;
+      } else {
+        reply["ok"] = false;
+        reply["error"] = "remote enabling is turned off on the device";
+      }
+    } else {
+      MediaGate::disable();
+      reply["ok"] = true;
+    }
+    statusDue = true;
   } else if (name == "battery_full") {
     Battery::markFull();
     reply["ok"] = true;
@@ -128,7 +157,8 @@ void handleCommand(JsonDocument &doc) {
   } else if (name == "snapshot") {
     String size = doc["args"]["size"] | "VGA";
     const char *problem = nullptr;
-    if (!Camera::present()) problem = "camera not available";
+    if (!MediaGate::enabled()) problem = "media features are switched off";
+    else if (!Camera::present()) problem = "camera not available";
     else if (!Camera::isValidSize(size.c_str())) problem = "size must be QVGA, VGA or SVGA";
     else if (!Uploader::configured()) problem = "gateway not configured";
     else if (pendingSnapshot.active) problem = "busy with another snapshot";
@@ -185,6 +215,7 @@ void MqttLink::begin() {
   snprintf(topicStatus, sizeof(topicStatus), "%s/status", base);
   snprintf(topicImu, sizeof(topicImu), "%s/telemetry/imu", base);
   snprintf(topicCamera, sizeof(topicCamera), "%s/telemetry/camera", base);
+  snprintf(topicAmbient, sizeof(topicAmbient), "%s/telemetry/ambient", base);
   snprintf(topicReply, sizeof(topicReply), "%s/command/reply", base);
   snprintf(topicDemandSub, sizeof(topicDemandSub), "%s/demand/+", base);
   snprintf(topicCommand, sizeof(topicCommand), "%s/command", base);
@@ -250,12 +281,14 @@ void MqttLink::publishStatus() {
     active["imu"]["rate"] = need.imuRate;
     active["imu"]["measured"] = Sampler::measuredHz();
   }
-  if (need.camera && Camera::present()) {
+  if (need.camera && Camera::present() && MediaGate::enabled()) {
     active["camera"]["fps"] = need.cameraFps;
     active["camera"]["size"] = need.cameraSize;
     active["camera"]["measured"] = CameraStream::measuredFps();
   }
+  if (need.ambient) active["ambient"]["period"] = need.ambientPeriod;
 
+  MediaGate::describe(doc["media"].to<JsonObject>());
   doc["manual"] = Demand::manualModeName();
   Demand::describe(doc["demands"].to<JsonArray>());
 
@@ -296,4 +329,12 @@ bool MqttLink::publishCameraFrame(const CameraFrame &frame) {
   // A half-written packet corrupts the stream; reconnect rather than limp on
   if (!ok) mqtt.disconnect();
   return ok;
+}
+
+bool MqttLink::publishAmbient(const char *json) {
+  return mqtt.connected() && mqtt.publish(topicAmbient, json);
+}
+
+void MqttLink::requestStatus() {
+  statusDue = true;
 }

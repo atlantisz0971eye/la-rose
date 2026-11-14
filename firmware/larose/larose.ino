@@ -8,13 +8,17 @@
 // Before building: copy secrets.example.h to secrets.h and fill it in.
 // Protocol and module overview: see ARCHITECTURE.md at the repo root.
 
+#include <ArduinoJson.h>
 #include "AdminHttp.h"
+#include "Ambient.h"
 #include "Battery.h"
 #include "Camera.h"
 #include "CameraStream.h"
 #include "Demand.h"
 #include "Device.h"
 #include "Imu.h"
+#include "MediaGate.h"
+#include "Mic.h"
 #include "MqttLink.h"
 #include "Net.h"
 #include "Sampler.h"
@@ -47,6 +51,22 @@ void setup() {
     Serial.println("[camera] not available, continuing without it");
   }
 
+  if (Mic::begin()) {
+    Serial.println("[mic] PDM microphone ready");
+  } else {
+    Serial.println("[mic] not available, continuing without it");
+  }
+
+  // One reading at boot shows in the log that the on-board analysis works
+  {
+    JsonDocument doc;
+    Ambient::measure(doc.to<JsonObject>());
+    String text;
+    serializeJson(doc, text);
+    Serial.printf("[ambient] %s\n", text.c_str());
+  }
+
+  MediaGate::begin();
   Battery::begin();
   Net::begin();
   AdminHttp::begin();
@@ -64,11 +84,18 @@ void loop() {
     if (need.imu) Serial.printf(" at %u Hz", need.imuRate);
     Serial.printf(", camera stream %s", need.camera ? "on" : "off");
     if (need.camera) Serial.printf(" at %u fps %s", need.cameraFps, need.cameraSize);
+    Serial.printf(", ambient %s", need.ambient ? "on" : "off");
+    if (need.ambient) Serial.printf(" every %u s", need.ambientPeriod);
     Serial.println();
     MqttLink::publishStatus();
   }
   Sampler::loop();
   CameraStream::loop();
+  Ambient::loop();
+  if (MediaGate::pollExpired()) {
+    Serial.println("[media] switched off automatically");
+    MqttLink::requestStatus();
+  }
   Battery::loop();
 
 #ifdef LAROSE_IMU_DEBUG

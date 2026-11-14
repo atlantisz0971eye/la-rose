@@ -2,6 +2,7 @@
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include "AdminPage.h"
+#include "Ambient.h"
 #include "Battery.h"
 #include "Camera.h"
 #include "CameraStream.h"
@@ -9,6 +10,7 @@
 #include "Demand.h"
 #include "Device.h"
 #include "Imu.h"
+#include "MediaGate.h"
 #include "MqttLink.h"
 #include "Net.h"
 #include "Sampler.h"
@@ -69,6 +71,7 @@ void handleInfo() {
   camera["present"] = Camera::present();
   camera["sensor"] = Camera::sensorName();
 
+  MediaGate::describe(doc["media"].to<JsonObject>());
   Capabilities::describe(doc["capabilities"].to<JsonObject>());
   sendJson(200, doc);
 }
@@ -82,7 +85,8 @@ void handleGetConfig() {
     active["imu"]["rate"] = need.imuRate;
     active["imu"]["measured"] = Sampler::measuredHz();
   }
-  if (need.camera && Camera::present()) {
+  if (need.ambient) active["ambient"]["period"] = need.ambientPeriod;
+  if (need.camera && Camera::present() && MediaGate::enabled()) {
     active["camera"]["fps"] = need.cameraFps;
     active["camera"]["size"] = need.cameraSize;
     active["camera"]["measured"] = CameraStream::measuredFps();
@@ -129,6 +133,34 @@ void handleImu() {
     doc["gz"] = s.gz;
   }
   sendJson(200, doc);
+}
+
+// GET /api/ambient -> one light and sound reading, computed on the board
+void handleAmbient() {
+  if (!authorized()) return;
+  JsonDocument doc;
+  Ambient::measure(doc.to<JsonObject>());
+  sendJson(200, doc);
+}
+
+// POST /api/media  {"enabled": true, "minutes": 10} and/or {"allowRemote": false}
+void handleMedia() {
+  if (!authorized()) return;
+  JsonDocument body;
+  if (deserializeJson(body, server.arg("plain"))) return sendError(400, "invalid JSON");
+
+  if (body["allowRemote"].is<bool>()) MediaGate::setRemoteAllowed(body["allowRemote"].as<bool>());
+  if (body["enabled"].is<bool>()) {
+    // A request made here is local: it works even when remote enabling is off
+    if (body["enabled"].as<bool>()) MediaGate::enable(body["minutes"] | 10, false);
+    else MediaGate::disable();
+  }
+
+  JsonDocument doc;
+  doc["ok"] = true;
+  MediaGate::describe(doc["media"].to<JsonObject>());
+  sendJson(200, doc);
+  MqttLink::publishStatus();
 }
 
 // POST /api/battery  {"action":"full"} or {"capacityMah": 1000}
@@ -206,6 +238,8 @@ void AdminHttp::begin() {
   server.on("/api/config", HTTP_PUT, handlePutConfig);
   server.on("/api/imu", HTTP_GET, handleImu);
   server.on("/snapshot", HTTP_GET, handleSnapshot);
+  server.on("/api/ambient", HTTP_GET, handleAmbient);
+  server.on("/api/media", HTTP_POST, handleMedia);
   server.on("/api/battery", HTTP_POST, handleBattery);
   server.on("/api/wifi", HTTP_POST, handleWifi);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);

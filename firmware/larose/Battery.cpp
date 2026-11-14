@@ -4,6 +4,7 @@
 #include "Demand.h"
 #include "Camera.h"
 #include "Imu.h"
+#include "MediaGate.h"
 #include "MqttLink.h"
 
 #if ARDUINO_USB_MODE
@@ -65,7 +66,7 @@ void save() {
 
 float currentDraw() {
   Need need = Demand::effective();
-  if (need.camera && Camera::present() && MqttLink::connected()) return DRAW_CAMERA_STREAM_MA;
+  if (need.camera && MediaGate::enabled() && Camera::present() && MqttLink::connected()) return DRAW_CAMERA_STREAM_MA;
   float ma = DRAW_BASE_MA;
   if (need.imu && Imu::present() && MqttLink::connected()) ma += DRAW_IMU_EXTRA_MA;
   return ma;

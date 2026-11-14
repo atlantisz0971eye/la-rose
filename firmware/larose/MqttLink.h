@@ -18,4 +18,10 @@ bool publishImuBatch(uint32_t t0, uint16_t dtMs, const ImuSample *samples, size_
 
 // Publishes one live-view frame: the payload is the raw JPEG.
 bool publishCameraFrame(const CameraFrame &frame);
+
+// Publishes one ambient reading (JSON text).
+bool publishAmbient(const char *json);
+
+// Asks for a fresh status message on the next loop.
+void requestStatus();
 }
