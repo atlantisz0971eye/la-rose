@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include "AdminPage.h"
 #include "Camera.h"
+#include "CameraStream.h"
 #include "Capabilities.h"
 #include "Demand.h"
 #include "Device.h"
@@ -79,6 +80,11 @@ void handleGetConfig() {
   if (need.imu && Imu::present()) {
     active["imu"]["rate"] = need.imuRate;
     active["imu"]["measured"] = Sampler::measuredHz();
+  }
+  if (need.camera && Camera::present()) {
+    active["camera"]["fps"] = need.cameraFps;
+    active["camera"]["size"] = need.cameraSize;
+    active["camera"]["measured"] = CameraStream::measuredFps();
   }
 
   doc["manual"]["imu"]["mode"] = Demand::manualModeName();

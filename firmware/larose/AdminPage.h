@@ -167,7 +167,10 @@ async function refresh() {
     const imuOn = cfg.active.imu;
     fillList($('active'), [
       ['IMU 上报', imuOn ? '开启，设定 ' + imuOn.rate + ' Hz，实际 ' + imuOn.measured + ' Hz' : '关闭'],
-      ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[cfg.manual.imu.mode]],
+      ['IMU 控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[cfg.manual.imu.mode]],
+      ['实时画面推送', cfg.active.camera
+        ? '开启，' + cfg.active.camera.size + '，设定 ' + cfg.active.camera.fps + ' 帧/秒，实际 ' + cfg.active.camera.measured + ' 帧/秒'
+        : '关闭'],
     ]);
     const list = $('demands');
     list.replaceChildren();
@@ -176,7 +179,10 @@ async function refresh() {
     }
     for (const d of cfg.demands) {
       const li = document.createElement('li');
-      li.textContent = d.project + '：IMU ' + d.need.imu.rate + ' Hz，剩余 ' + d.ttlLeft + ' 秒';
+      const wants = [];
+      if (d.need.imu) wants.push('IMU ' + d.need.imu.rate + ' Hz');
+      if (d.need.camera) wants.push('实时画面 ' + d.need.camera.size + ' ' + d.need.camera.fps + ' 帧/秒');
+      li.textContent = d.project + '：' + wants.join('，') + '，剩余 ' + d.ttlLeft + ' 秒';
       list.append(li);
     }
     if (!formDirty) {
