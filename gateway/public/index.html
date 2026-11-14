@@ -39,6 +39,8 @@
   .note { color:var(--mute); font-size:13px; margin:8px 0 0; }
   #app { display:grid; gap:14px; }
   [hidden] { display:none !important; }
+  #liveView { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
+              background:var(--bg); border-radius:8px; margin-top:12px; }
   #photo { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
            background:var(--bg); border-radius:8px; margin-top:12px; }
   #caption { margin:10px 0 0; white-space:pre-wrap; }
@@ -87,7 +89,31 @@
   </section>
 
   <section>
-    <h2>摄像头</h2>
+    <h2>实时监控</h2>
+    <div class="row" style="margin-top:0">
+      <label class="check"><input type="checkbox" id="live" disabled>开启实时画面</label>
+      <select id="liveSize" aria-label="画面尺寸">
+        <option value="QVGA" selected>320 × 240</option>
+        <option value="VGA">640 × 480</option>
+      </select>
+      <select id="liveFps" aria-label="帧率">
+        <option value="1">1 帧/秒</option>
+        <option value="2" selected>2 帧/秒</option>
+        <option value="5">5 帧/秒</option>
+      </select>
+      <select id="liveLimit" aria-label="自动停止">
+        <option value="5">5 分钟后自动停止</option>
+        <option value="10" selected>10 分钟后自动停止</option>
+        <option value="30">30 分钟后自动停止</option>
+        <option value="0">不自动停止</option>
+      </select>
+    </div>
+    <img id="liveView" alt="设备实时画面" hidden>
+    <p class="note" id="liveNote">画面经 MQTT 直接推送到这个页面，不保存、不经过 AI。会消耗 EMQX 流量，不看时请关闭。</p>
+  </section>
+
+  <section>
+    <h2>拍照与 AI 描述</h2>
     <div class="row" style="margin-top:0">
       <select id="photoSize" aria-label="照片尺寸">
         <option value="QVGA">320 × 240</option>
@@ -138,6 +164,10 @@ const samples = [];          // [ax, ay, az, gx, gy, gz]
 const batches = [];          // recent telemetry batches: device start time and sample count
 let lastDemandAt = 0;        // when this page last asked for the IMU
 let expiryTestFrom = null;   // set while testing that an unrenewed demand expires
+const LIVE_HINT = '画面经 MQTT 直接推送到这个页面，不保存、不经过 AI。会消耗 EMQX 流量，不看时请关闭。';
+const liveFrames = [];       // recent frames: arrival time and size, for the stats line
+let liveBytes = 0;           // bytes received since the stream was switched on
+let liveStopTimer = null;
 const pings = new Map();     // command id -> send time
 const snaps = new Map();     // command id -> send time
 
@@ -173,6 +203,13 @@ function renderDevices() {
   const status = devices.get(selected());
   const hasCamera = !!(status && status.online && status.capabilities && status.capabilities.camera);
   $('snap').disabled = !ready || !hasCamera || snaps.size > 0;
+  const canStream = !!(hasCamera && status.capabilities.camera.stream);
+  $('live').disabled = !ready || !canStream;
+  if (!$('live').checked) {
+    $('liveNote').textContent = hasCamera && !canStream
+      ? '这块板子的固件不支持实时画面，请升级固件。'
+      : LIVE_HINT;
+  }
   renderStatus();
 }
 
@@ -204,26 +241,31 @@ function renderStatus() {
 
 function publishDemand() {
   if (!client || !client.connected || !selected()) return;
-  const wanted = $('needImu').checked;
-  const body = wanted
-    ? { ttl: DEMAND_TTL_SEC, need: { imu: { rate: Number($('rate').value) } } }
-    : { ttl: 0, need: {} };
-  client.publish(topic('demand/' + PROJECT_ID), JSON.stringify(body));
+  const need = {};
+  if ($('needImu').checked) need.imu = { rate: Number($('rate').value) };
+  if ($('live').checked) need.camera = { fps: Number($('liveFps').value), size: $('liveSize').value };
+  const wanted = Object.keys(need).length > 0;
+  client.publish(topic('demand/' + PROJECT_ID), JSON.stringify({ ttl: wanted ? DEMAND_TTL_SEC : 0, need }));
   if (wanted) lastDemandAt = performance.now();
 }
+
+const wantsAnything = () => $('needImu').checked || $('live').checked;
 
 function updateDemandLoop() {
   endExpiryTest();
   clearInterval(renewTimer);
   publishDemand();
-  if ($('needImu').checked) renewTimer = setInterval(publishDemand, DEMAND_RENEW_MS);
-  log($('needImu').checked ? '已声明需要 IMU，' + $('rate').value + ' Hz' : '已撤销 IMU 需求');
+  if (wantsAnything()) renewTimer = setInterval(publishDemand, DEMAND_RENEW_MS);
 }
 
 function onMessage(t, payload) {
   const parts = t.split('/');           // alex / v1 / id / ...
   const id = parts[2];
   const suffix = parts.slice(3).join('/');
+  if (suffix === 'telemetry/camera') {
+    if (id === selected() && $('live').checked) showLiveFrame(payload);
+    return;
+  }
   let data;
   try { data = JSON.parse(payload.toString()); } catch { return; }
 
@@ -266,7 +308,8 @@ function connectMqtt(settings) {
     log('已连接 ' + url);
     client.subscribe(['alex/v1/+/status', 'alex/v1/+/telemetry/imu', 'alex/v1/+/command/reply']);
     renderDevices();
-    if ($('needImu').checked) updateDemandLoop();
+    if ($('live').checked) client.subscribe(topic('telemetry/camera'));
+    if (wantsAnything()) updateDemandLoop();
   });
   client.on('message', onMessage);
   client.on('error', e => { log('连接错误：' + e.message); });
@@ -275,7 +318,11 @@ function connectMqtt(settings) {
 
 function disconnectMqtt() {
   if (!client) return;
-  if ($('needImu').checked) { $('needImu').checked = false; publishDemand(); }
+  if (wantsAnything()) {
+    $('needImu').checked = false;
+    stopLive('');
+    publishDemand();
+  }
   clearInterval(renewTimer);
   client.end();
   client = null;
@@ -346,9 +393,17 @@ $('logout').onclick = async () => {
 
 loadSession();
 
-$('needImu').onchange = updateDemandLoop;
+$('needImu').onchange = () => {
+  updateDemandLoop();
+  log($('needImu').checked ? '已声明需要 IMU，' + $('rate').value + ' Hz' : '已撤销 IMU 需求');
+};
 $('rate').onchange = () => { if ($('needImu').checked) updateDemandLoop(); };
-$('device').onchange = () => { samples.length = 0; renderDevices(); };
+$('device').onchange = () => {
+  // The stream belongs to the previously selected board: withdraw it first
+  if ($('live').checked) { stopLive('已切换设备，实时画面已关闭。'); }
+  samples.length = 0;
+  renderDevices();
+};
 
 $('ping').onclick = () => {
   const id = 'c' + Date.now();
@@ -408,9 +463,71 @@ async function showSnapshot(reply, roundTripMs) {
   }
 }
 
+// Live view: a demand-driven stream of JPEG frames over MQTT. Separate from
+// the snapshot command, which uploads one photo to the gateway for AI.
+function showLiveFrame(payload) {
+  const img = $('liveView');
+  const previous = img.src;
+  img.src = URL.createObjectURL(new Blob([payload], { type: 'image/jpeg' }));
+  img.hidden = false;
+  if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+
+  const now = performance.now();
+  liveBytes += payload.length;
+  liveFrames.push({ at: now, bytes: payload.length });
+  while (liveFrames.length && now - liveFrames[0].at > 5000) liveFrames.shift();
+}
+
+function stopLive(note) {
+  clearTimeout(liveStopTimer);
+  $('live').checked = false;
+  if (client && client.connected && selected()) client.unsubscribe(topic('telemetry/camera'));
+  liveFrames.length = 0;
+  if (note) $('liveNote').textContent = note;
+}
+
+function applyLive() {
+  clearTimeout(liveStopTimer);
+  if (!$('live').checked) {
+    stopLive('实时画面已关闭。');
+    updateDemandLoop();
+    log('已撤销实时画面需求');
+    return;
+  }
+  liveBytes = 0;
+  liveFrames.length = 0;
+  client.subscribe(topic('telemetry/camera'));
+  updateDemandLoop();
+  $('liveNote').textContent = '已请求实时画面，等待第一帧…';
+  log('已声明需要实时画面，' + $('liveSize').value + '，' + $('liveFps').value + ' 帧/秒');
+
+  const minutes = Number($('liveLimit').value);
+  if (minutes > 0) {
+    liveStopTimer = setTimeout(() => {
+      stopLive('已到 ' + minutes + ' 分钟，实时画面自动关闭。需要继续看请重新开启。');
+      updateDemandLoop();
+    }, minutes * 60000);
+  }
+}
+
+$('live').onchange = applyLive;
+$('liveSize').onchange = $('liveFps').onchange = $('liveLimit').onchange = () => { if ($('live').checked) applyLive(); };
+
+setInterval(() => {
+  if (!$('live').checked || liveFrames.length < 2) return;
+  const spanSec = (liveFrames[liveFrames.length - 1].at - liveFrames[0].at) / 1000;
+  if (spanSec <= 0) return;
+  const fps = (liveFrames.length - 1) / spanSec;
+  const kbPerSec = liveFrames.slice(1).reduce((sum, f) => sum + f.bytes, 0) / 1024 / spanSec;
+  // The broker bills traffic in both directions: board to broker, broker to page
+  const mbPerHour = kbPerSec * 3600 / 1024 * 2;
+  $('liveNote').textContent = '实际 ' + fps.toFixed(1) + ' 帧/秒，' + kbPerSec.toFixed(0) + ' KB/秒；本次已接收 '
+    + (liveBytes / 1048576).toFixed(1) + ' MB。按这个速度，每小时约占 EMQX 流量 ' + mbPerHour.toFixed(0) + ' MB（上下行都计入，免费额度每月 1 GB）。';
+}, 1000);
+
 // Withdraw our demand when the page goes away, so the board stops reporting.
 addEventListener('pagehide', () => {
-  if (client && client.connected && $('needImu').checked) {
+  if (client && client.connected && wantsAnything()) {
     client.publish(topic('demand/' + PROJECT_ID), JSON.stringify({ ttl: 0, need: {} }));
   }
 });
@@ -498,6 +615,7 @@ function checkExpiryTest(status) {
   log(message);
   expiryTestFrom = null;
   $('needImu').checked = false;
+  if ($('live').checked) stopLive('需求已过期，实时画面已关闭。');
   $('expiryNote').textContent = message;
   renderDevices();
 }
