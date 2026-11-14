@@ -14,43 +14,7 @@
 #include "Imu.h"
 #include "MqttLink.h"
 #include "Net.h"
-
-namespace {
-const size_t MAX_BATCH = 20;
-const uint16_t BATCHES_PER_SECOND = 5;
-
-ImuSample batch[MAX_BATCH];
-size_t batchCount = 0;
-uint32_t batchT0 = 0;
-uint32_t nextSampleMs = 0;
-
-// Samples the IMU at the active rate and publishes in batches.
-void sampleLoop() {
-  Need need = Demand::effective();
-  if (!need.imu || !Imu::present() || !MqttLink::connected()) {
-    batchCount = 0;
-    return;
-  }
-
-  uint16_t dtMs = 1000 / need.imuRate;
-  uint32_t now = millis();
-  if ((int32_t)(now - nextSampleMs) < 0) return;
-  // After a stall (TLS handshake, HTTP request) resync instead of bursting
-  if (now - nextSampleMs > 500) nextSampleMs = now;
-  nextSampleMs += dtMs;
-
-  ImuSample sample;
-  if (!Imu::read(sample)) return;
-  if (batchCount == 0) batchT0 = now;
-  batch[batchCount++] = sample;
-
-  size_t target = max<size_t>(1, need.imuRate / BATCHES_PER_SECOND);
-  if (batchCount >= min(target, MAX_BATCH)) {
-    MqttLink::publishImuBatch(batchT0, dtMs, batch, batchCount);
-    batchCount = 0;
-  }
-}
-}
+#include "Sampler.h"
 
 void setup() {
   Serial.begin(115200);
@@ -97,7 +61,7 @@ void loop() {
     Serial.println();
     MqttLink::publishStatus();
   }
-  sampleLoop();
+  Sampler::loop();
 
 #ifdef LAROSE_IMU_DEBUG
   static uint32_t lastDumpMs = 0;
