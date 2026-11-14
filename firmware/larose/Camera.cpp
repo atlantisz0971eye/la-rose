@@ -30,11 +30,48 @@ const SizeOption SIZES[] = {
 };
 const char *const SIZE_NAMES[] = { "QVGA", "VGA", "SVGA", nullptr };
 const framesize_t MAX_SIZE = FRAMESIZE_SVGA;  // frame buffers are allocated for this
-const int FRAMES_TO_DROP_AFTER_RESIZE = 2;
+const framesize_t ANALYSIS_SIZE = FRAMESIZE_QQVGA;  // 160x120, only for on-board analysis
+const int FRAMES_TO_DROP_AFTER_CHANGE = 2;
+const int WB_MODE_AUTO = 0;
+const int WB_MODE_DAYLIGHT = 1;  // the driver's fixed "sunny" preset
 
 bool ready = false;
 const char *sensor = "none";
 framesize_t currentSize = FRAMESIZE_VGA;
+int currentWbMode = WB_MODE_AUTO;
+uint16_t sensorPid = 0;
+
+// Applies frame size and white balance, then discards the frames that were
+// already in flight with the old settings.
+bool configure(framesize_t size, int wbMode) {
+  if (size == currentSize && wbMode == currentWbMode) return true;
+  sensor_t *s = esp_camera_sensor_get();
+  if (!s) return false;
+  if (size != currentSize) {
+    if (s->set_framesize(s, size) != 0) return false;
+    currentSize = size;
+  }
+  if (wbMode != currentWbMode) {
+    if (s->set_wb_mode) s->set_wb_mode(s, wbMode);
+    currentWbMode = wbMode;
+  }
+  for (int i = 0; i < FRAMES_TO_DROP_AFTER_CHANGE; i++) {
+    camera_fb_t *stale = esp_camera_fb_get();
+    if (stale) esp_camera_fb_return(stale);
+  }
+  return true;
+}
+
+bool grab(CameraFrame &frame) {
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) return false;
+  frame.data = fb->buf;
+  frame.length = fb->len;
+  frame.width = fb->width;
+  frame.height = fb->height;
+  frame.handle = fb;
+  return true;
+}
 
 const SizeOption *findSize(const char *name) {
   if (!name) return nullptr;
@@ -86,6 +123,7 @@ bool Camera::begin() {
 
   sensor_t *s = esp_camera_sensor_get();
   if (!s) return false;
+  sensorPid = s->id.PID;
   switch (s->id.PID) {
     case OV2640_PID: sensor = "OV2640"; break;
     case OV3660_PID: sensor = "OV3660"; break;
@@ -124,24 +162,31 @@ bool Camera::capture(const char *sizeName, CameraFrame &frame) {
   const SizeOption *option = findSize(sizeName);
   if (!option) return false;
 
-  if (option->size != currentSize) {
-    sensor_t *s = esp_camera_sensor_get();
-    if (!s || s->set_framesize(s, option->size) != 0) return false;
-    currentSize = option->size;
-    // Frames already in flight still have the old size
-    for (int i = 0; i < FRAMES_TO_DROP_AFTER_RESIZE; i++) {
-      camera_fb_t *stale = esp_camera_fb_get();
-      if (stale) esp_camera_fb_return(stale);
-    }
-  }
+  // Pictures meant for people always use automatic white balance
+  if (!configure(option->size, WB_MODE_AUTO)) return false;
+  return grab(frame);
+}
 
-  camera_fb_t *fb = esp_camera_fb_get();
-  if (!fb) return false;
-  frame.data = fb->buf;
-  frame.length = fb->len;
-  frame.width = fb->width;
-  frame.height = fb->height;
-  frame.handle = fb;
+bool Camera::captureForAnalysis(CameraFrame &frame) {
+  if (!ready) return false;
+  if (!configure(ANALYSIS_SIZE, WB_MODE_DAYLIGHT)) return false;
+  return grab(frame);
+}
+
+bool Camera::exposure(uint32_t &lines, float &gain) {
+  // Register layout shared by the OV3660 and OV5640 (see the driver's
+  // get_aec_value / get_agc_gain); other sensors are not supported here.
+  if (!ready || (sensorPid != OV3660_PID && sensorPid != OV5640_PID)) return false;
+  sensor_t *s = esp_camera_sensor_get();
+  if (!s || !s->get_reg) return false;
+  int e0 = s->get_reg(s, 0x3500, 0xFF);
+  int e1 = s->get_reg(s, 0x3501, 0xFF);
+  int e2 = s->get_reg(s, 0x3502, 0xFF);
+  int g0 = s->get_reg(s, 0x350A, 0xFF);
+  int g1 = s->get_reg(s, 0x350B, 0xFF);
+  if (e0 < 0 || e1 < 0 || e2 < 0 || g0 < 0 || g1 < 0) return false;
+  lines = ((uint32_t)(e0 & 0x0F) << 12) | ((uint32_t)(e1 & 0xFF) << 4) | ((uint32_t)(e2 & 0xF0) >> 4);
+  gain = (((g0 & 0x03) << 8) | (g1 & 0xFF)) / 16.0f;  // 10-bit value, 1/16 steps
   return true;
 }
 

@@ -24,4 +24,13 @@ bool isValidSize(const char *name);
 // Returns false on failure. A successful frame must be released.
 bool capture(const char *sizeName, CameraFrame &frame);
 void release(CameraFrame &frame);
+
+// Captures a tiny frame with a fixed daylight white balance, for measuring
+// light on the board. Not meant to be looked at: colours are left uncorrected
+// on purpose so they reflect the colour of the light.
+bool captureForAnalysis(CameraFrame &frame);
+
+// Current auto-exposure state read back from the sensor: exposure time in
+// sensor lines and analogue gain. Returns false on sensors without support.
+bool exposure(uint32_t &lines, float &gain);
 }
