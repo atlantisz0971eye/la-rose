@@ -2,7 +2,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define LAROSE_FW_VERSION "0.2.1"
+#define LAROSE_FW_VERSION "0.2.2"
 
 namespace Device {
 void begin();

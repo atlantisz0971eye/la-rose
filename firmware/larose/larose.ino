@@ -1,14 +1,16 @@
-// La Rose firmware v0.1 for Seeed XIAO ESP32S3
+// La Rose firmware for Seeed XIAO ESP32S3
 //
 // - joins WiFi (or opens a setup hotspot when it cannot)
 // - serves a local admin page and JSON API, including camera snapshots
-// - connects to the MQTT broker: status, IMU telemetry, demands, commands
+// - connects to the MQTT broker: status, IMU telemetry, live camera frames,
+//   demands, commands
 //
 // Before building: copy secrets.example.h to secrets.h and fill it in.
 // Protocol and module overview: see ARCHITECTURE.md at the repo root.
 
 #include "AdminHttp.h"
 #include "Camera.h"
+#include "CameraStream.h"
 #include "Demand.h"
 #include "Device.h"
 #include "Imu.h"
@@ -58,10 +60,13 @@ void loop() {
     Need need = Demand::effective();
     Serial.printf("[config] imu %s", need.imu ? "on" : "off");
     if (need.imu) Serial.printf(" at %u Hz", need.imuRate);
+    Serial.printf(", camera stream %s", need.camera ? "on" : "off");
+    if (need.camera) Serial.printf(" at %u fps %s", need.cameraFps, need.cameraSize);
     Serial.println();
     MqttLink::publishStatus();
   }
   Sampler::loop();
+  CameraStream::loop();
 
 #ifdef LAROSE_IMU_DEBUG
   static uint32_t lastDumpMs = 0;

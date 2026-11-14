@@ -3,6 +3,7 @@
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include "Camera.h"
+#include "CameraStream.h"
 #include "Capabilities.h"
 #include "Demand.h"
 #include "Device.h"
@@ -17,6 +18,8 @@ const uint32_t STATUS_INTERVAL_MS = 60000;
 const uint16_t MQTT_BUFFER_SIZE = 2048;
 const uint32_t DEFAULT_TTL_SEC = 30;
 const uint16_t DEFAULT_IMU_RATE = 50;
+const uint8_t DEFAULT_CAMERA_FPS = 2;
+const size_t FRAME_CHUNK_BYTES = 1024;
 
 NetworkClientSecure tls;
 PubSubClient mqtt(tls);
@@ -24,6 +27,7 @@ PubSubClient mqtt(tls);
 char base[40];         // "alex/v1/<device id>"
 char topicStatus[64];
 char topicImu[64];
+char topicCamera[64];
 char topicReply[64];
 char topicDemandSub[64];
 char topicCommand[64];
@@ -87,6 +91,16 @@ void handleDemand(const char *project, JsonDocument &doc) {
   } else if (imu.is<bool>() && imu.as<bool>()) {
     need.imu = true;
     need.imuRate = DEFAULT_IMU_RATE;
+  }
+  JsonVariant camera = doc["need"]["camera"];
+  if (camera.is<JsonObject>()) {
+    need.camera = true;
+    need.cameraFps = camera["fps"] | DEFAULT_CAMERA_FPS;
+    strlcpy(need.cameraSize, camera["size"] | "QVGA", sizeof(need.cameraSize));
+  } else if (camera.is<bool>() && camera.as<bool>()) {
+    need.camera = true;
+    need.cameraFps = DEFAULT_CAMERA_FPS;
+    strlcpy(need.cameraSize, "QVGA", sizeof(need.cameraSize));
   }
   uint32_t ttl = doc["ttl"] | DEFAULT_TTL_SEC;
   Demand::set(project, need, ttl);
@@ -164,6 +178,7 @@ void MqttLink::begin() {
   snprintf(base, sizeof(base), "alex/v1/%s", Device::id());
   snprintf(topicStatus, sizeof(topicStatus), "%s/status", base);
   snprintf(topicImu, sizeof(topicImu), "%s/telemetry/imu", base);
+  snprintf(topicCamera, sizeof(topicCamera), "%s/telemetry/camera", base);
   snprintf(topicReply, sizeof(topicReply), "%s/command/reply", base);
   snprintf(topicDemandSub, sizeof(topicDemandSub), "%s/demand/+", base);
   snprintf(topicCommand, sizeof(topicCommand), "%s/command", base);
@@ -226,6 +241,11 @@ void MqttLink::publishStatus() {
     active["imu"]["rate"] = need.imuRate;
     active["imu"]["measured"] = Sampler::measuredHz();
   }
+  if (need.camera && Camera::present()) {
+    active["camera"]["fps"] = need.cameraFps;
+    active["camera"]["size"] = need.cameraSize;
+    active["camera"]["measured"] = CameraStream::measuredFps();
+  }
 
   doc["manual"] = Demand::manualModeName();
   Demand::describe(doc["demands"].to<JsonArray>());
@@ -250,4 +270,21 @@ bool MqttLink::publishImuBatch(uint32_t t0, uint16_t dtMs, const ImuSample *samp
   }
   snprintf(buf + n, sizeof(buf) - n, "]}");
   return mqtt.publish(topicImu, buf);
+}
+
+bool MqttLink::publishCameraFrame(const CameraFrame &frame) {
+  if (!mqtt.connected() || frame.length == 0) return false;
+
+  // Streamed in chunks so a frame never has to fit the MQTT buffer
+  if (!mqtt.beginPublish(topicCamera, frame.length, false)) return false;
+  size_t sent = 0;
+  while (sent < frame.length) {
+    size_t n = min(FRAME_CHUNK_BYTES, frame.length - sent);
+    if (mqtt.write(frame.data + sent, n) != n) break;
+    sent += n;
+  }
+  bool ok = mqtt.endPublish() && sent == frame.length;
+  // A half-written packet corrupts the stream; reconnect rather than limp on
+  if (!ok) mqtt.disconnect();
+  return ok;
 }
