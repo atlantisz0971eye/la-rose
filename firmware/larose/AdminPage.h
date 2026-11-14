@@ -95,6 +95,18 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
   </section>
 
   <section>
+    <h2>电池（估算）</h2>
+    <dl id="battery"></dl>
+    <div class="row" style="margin-top:12px">
+      <button id="batteryFull" type="button">电池已充满，重新计数</button>
+      <input id="capacity" type="number" min="50" max="20000" step="50" aria-label="电池容量 mAh" style="flex:0 0 110px">
+      <button id="saveCapacity" type="button">保存容量</button>
+    </div>
+    <p class="note">板子读不到电池电压，这里是按各工作状态的典型耗电累加出来的估算值，误差可能很大。充满电后点一次"电池已充满"，估算才有起点。用充电头充电时板子无法察觉，估算不会回升。</p>
+    <p class="note" id="batteryNote"></p>
+  </section>
+
+  <section>
     <h2>WiFi 设置</h2>
     <p class="note" id="joinNote" hidden></p>
     <div class="row" style="margin-bottom:8px">
@@ -142,13 +154,26 @@ async function refresh() {
       ['IP 地址', info.wifi.ip],
       ['信号强度', info.wifi.mode === 'ap' ? '—' : info.wifi.rssi + ' dBm'],
       ['MQTT', (info.mqtt.connected ? '已连接 ' : '未连接 ') + info.mqtt.host],
-      ['电量', info.battery === null ? '未接入检测' : info.battery + '%'],
+      ['电量（估算）', '约 ' + info.battery.percent + '%' + (info.battery.external ? '，USB 已连接电脑' : '')],
       ['IMU', info.imu.present
         ? '已识别（0x' + info.imu.address.toString(16) + '）' + (info.imu.resets ? '，掉电复位 ' + info.imu.resets + ' 次' : '')
         : '未找到'],
       ['摄像头', info.camera.present ? '已识别（' + info.camera.sensor + '）' : '未找到'],
       ['可用内存', Math.round(info.heap / 1024) + ' KB'],
     ]);
+
+    const b = info.battery;
+    const rows = [
+      ['剩余电量', '约 ' + b.percent + '%' + (b.low ? '（电量低）' : '')],
+      ['已用 / 容量', b.usedMah + ' / ' + b.capacityMah + ' mAh'],
+      ['供电', b.external ? 'USB 已连接电脑，按充电计算' : '按电池供电计算，当前约 ' + b.drawMa + ' mA'],
+    ];
+    if (b.hoursLeft !== undefined) rows.push(['按当前耗电还能用', '约 ' + b.hoursLeft + ' 小时']);
+    if (b.brownouts) {
+      rows.push(['低电压重启', b.brownouts + ' 次' + (b.usedAtLastBrownout !== undefined ? '，最近一次时估算已用 ' + b.usedAtLastBrownout + ' mAh' : '')]);
+    }
+    fillList($('battery'), rows);
+    if (document.activeElement !== $('capacity')) $('capacity').value = b.capacityMah;
 
     const reasons = {
       not_found: '找不到这个网络。名称必须逐字符一致（注意撇号、大小写、空格），并且是 2.4G。建议用下面的扫描来选择。',
@@ -256,6 +281,14 @@ $('apply').onclick = async () => {
   formDirty = false;
   refresh();
 };
+
+async function postBattery(body, done) {
+  const res = await api('/api/battery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  $('batteryNote').textContent = res.ok ? done : '操作失败：' + (res.error || '');
+  refresh();
+}
+$('batteryFull').onclick = () => postBattery({ action: 'full' }, '已从 100% 重新开始计数。');
+$('saveCapacity').onclick = () => postBattery({ capacityMah: Number($('capacity').value) }, '容量已保存。');
 
 $('scan').onclick = async () => {
   const button = $('scan');

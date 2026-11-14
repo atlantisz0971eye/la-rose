@@ -9,6 +9,7 @@
 // Protocol and module overview: see ARCHITECTURE.md at the repo root.
 
 #include "AdminHttp.h"
+#include "Battery.h"
 #include "Camera.h"
 #include "CameraStream.h"
 #include "Demand.h"
@@ -46,6 +47,7 @@ void setup() {
     Serial.println("[camera] not available, continuing without it");
   }
 
+  Battery::begin();
   Net::begin();
   AdminHttp::begin();
   MqttLink::begin();
@@ -67,6 +69,7 @@ void loop() {
   }
   Sampler::loop();
   CameraStream::loop();
+  Battery::loop();
 
 #ifdef LAROSE_IMU_DEBUG
   static uint32_t lastDumpMs = 0;

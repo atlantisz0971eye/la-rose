@@ -2,6 +2,7 @@
 #include <NetworkClientSecure.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
+#include "Battery.h"
 #include "Camera.h"
 #include "CameraStream.h"
 #include "Capabilities.h"
@@ -35,6 +36,7 @@ char topicCommand[64];
 uint32_t lastAttemptMs = 0;
 uint32_t lastStatusMs = 0;
 bool restartRequested = false;
+bool statusDue = false;  // publish a fresh status on the next loop
 
 // A snapshot takes seconds (capture + upload), so the command handler only
 // records it and the main loop does the work outside the MQTT callback.
@@ -119,6 +121,10 @@ void handleCommand(JsonDocument &doc) {
   } else if (name == "restart") {
     reply["ok"] = true;
     restartRequested = true;
+  } else if (name == "battery_full") {
+    Battery::markFull();
+    reply["ok"] = true;
+    statusDue = true;
   } else if (name == "snapshot") {
     String size = doc["args"]["size"] | "VGA";
     const char *problem = nullptr;
@@ -202,7 +208,10 @@ void MqttLink::loop() {
   mqtt.loop();
   runPendingSnapshot();
 
-  if (millis() - lastStatusMs > STATUS_INTERVAL_MS) publishStatus();
+  if (statusDue || millis() - lastStatusMs > STATUS_INTERVAL_MS) {
+    statusDue = false;
+    publishStatus();
+  }
 
   if (restartRequested) {
     mqtt.publish(topicStatus, "{\"online\":false}", true);
@@ -228,7 +237,7 @@ void MqttLink::publishStatus() {
   doc["online"] = true;
   doc["id"] = Device::id();
   doc["fw"] = LAROSE_FW_VERSION;
-  doc["battery"] = nullptr;  // no battery sensing hardware yet
+  Battery::describe(doc["battery"].to<JsonObject>());
   doc["rssi"] = Net::rssi();
   doc["ip"] = Net::ip();
   doc["uptime"] = millis() / 1000;

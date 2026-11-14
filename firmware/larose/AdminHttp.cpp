@@ -2,6 +2,7 @@
 #include <WebServer.h>
 #include <ArduinoJson.h>
 #include "AdminPage.h"
+#include "Battery.h"
 #include "Camera.h"
 #include "CameraStream.h"
 #include "Capabilities.h"
@@ -44,7 +45,7 @@ void handleInfo() {
   doc["fw"] = LAROSE_FW_VERSION;
   doc["uptime"] = millis() / 1000;
   doc["heap"] = ESP.getFreeHeap();
-  doc["battery"] = nullptr;
+  Battery::describe(doc["battery"].to<JsonObject>());
 
   JsonObject wifi = doc["wifi"].to<JsonObject>();
   wifi["mode"] = Net::apMode() ? "ap" : "sta";
@@ -130,6 +131,24 @@ void handleImu() {
   sendJson(200, doc);
 }
 
+// POST /api/battery  {"action":"full"} or {"capacityMah": 1000}
+void handleBattery() {
+  if (!authorized()) return;
+  JsonDocument body;
+  if (deserializeJson(body, server.arg("plain"))) return sendError(400, "invalid JSON");
+
+  if (body["capacityMah"].is<uint32_t>()) {
+    if (!Battery::setCapacity(body["capacityMah"].as<uint32_t>())) return sendError(400, "capacityMah must be 50-20000");
+  }
+  if (String(body["action"] | "") == "full") Battery::markFull();
+
+  JsonDocument doc;
+  doc["ok"] = true;
+  Battery::describe(doc["battery"].to<JsonObject>());
+  sendJson(200, doc);
+  MqttLink::publishStatus();
+}
+
 // GET /api/wifi/scan -> nearby networks, strongest first (takes a few seconds)
 void handleWifiScan() {
   if (!authorized()) return;
@@ -187,6 +206,7 @@ void AdminHttp::begin() {
   server.on("/api/config", HTTP_PUT, handlePutConfig);
   server.on("/api/imu", HTTP_GET, handleImu);
   server.on("/snapshot", HTTP_GET, handleSnapshot);
+  server.on("/api/battery", HTTP_POST, handleBattery);
   server.on("/api/wifi", HTTP_POST, handleWifi);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.onNotFound([]() {
