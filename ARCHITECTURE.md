@@ -86,7 +86,7 @@ device.command('snapshot')
 
 ```
 alex/v1/{设备ID}/status              板子 → 网页   保留消息 + 遗嘱
-alex/v1/{设备ID}/telemetry/{能力}     板子 → 网页   连续数据（imu 为 JSON；camera 为一帧原始 JPEG）
+alex/v1/{设备ID}/telemetry/{能力}     板子 → 网页   连续数据（imu、ambient 为 JSON；camera 为一帧原始 JPEG）
 alex/v1/{设备ID}/event/{类型}         板子 → 网页   离散事件
 alex/v1/{设备ID}/demand/{项目ID}      网页 → 板子   项目的功能需求
 alex/v1/{设备ID}/command             网页 → 板子   一次性指令
@@ -127,7 +127,7 @@ alex/v1/{设备ID}/command/reply       板子 → 网页   指令执行结果
 `demand/{项目ID}`（带有效期，网页打开期间定时续期）：
 
 ```json
-{ "ttl": 30, "need": { "imu": { "rate": 50 }, "camera": { "fps": 2, "size": "QVGA" } } }
+{ "ttl": 30, "need": { "imu": { "rate": 50 }, "camera": { "fps": 2, "size": "QVGA" }, "ambient": { "period": 1 } } }
 ```
 
 `command` 与 `command/reply`（用 `id` 对应请求和结果）：
@@ -137,7 +137,21 @@ alex/v1/{设备ID}/command/reply       板子 → 网页   指令执行结果
 { "id": "c1", "ok": true, "result": { "mediaId": "…", "width": 640, "height": 480, "bytes": 23456, "ms": 850 } }
 ```
 
-摄像头有两个互相独立的接口：
+数据分成两层：
+
+- **环境感知**（`need.ambient`，主题 `telemetry/ambient`）：板子在本地把画面和声音算成几个数再上报，画面和声音本身不离开板子。不受媒体开关限制。
+
+  ```json
+  { "t": 123456,
+    "light": { "level": 17.6, "luma": 0.342, "exposure": 784, "gain": 6.75, "cct": 5000 },
+    "sound": { "db": -52.6, "peakHz": 440, "centroidHz": 2100 } }
+  ```
+
+  取不到的值为 `null`（例如画面太暗时的 `cct`、没有明显音调时的 `peakHz`）。
+
+- **媒体功能**：会把画面或声音原样发出板子的功能（实时画面、拍照，以及之后的录音、录像）。由一个总开关控制，每次开机默认关闭，开启有时限。状态在 `status.media` 里：`{ "enabled": false, "remainingSec": 0, "remoteAllowed": true }`。网页用指令 `media`（`{ "enable": true, "minutes": 10 }`）开启；板子后台可以禁止远程开启。关闭时拍照指令被拒绝，实时画面的需求被忽略。
+
+摄像头的媒体功能有两个互相独立的接口：
 
 | | 实时画面 | 拍照 |
 |---|---|---|
