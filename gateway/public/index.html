@@ -39,6 +39,11 @@
   .note { color:var(--mute); font-size:13px; margin:8px 0 0; }
   #app { display:grid; gap:14px; }
   [hidden] { display:none !important; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; margin-top:12px; }
+  .tiles > div { background:var(--bg); border-radius:8px; padding:8px 10px; }
+  .tiles b { display:block; font-size:12px; color:var(--mute); font-weight:500; }
+  .tiles span { font-size:20px; font-variant-numeric:tabular-nums; }
+  .tiles canvas { height:44px; margin-top:4px; }
   #liveView { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
               background:var(--bg); border-radius:8px; margin-top:12px; }
   #photo { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
@@ -87,6 +92,42 @@
     </div>
     <p class="note" id="expiryNote" hidden></p>
     <dl id="status" style="margin-top:12px"></dl>
+  </section>
+
+  <section>
+    <h2>环境感知</h2>
+    <div class="row" style="margin-top:0">
+      <label class="check"><input type="checkbox" id="needAmbient" disabled>开启环境感知</label>
+      <select id="ambientPeriod" aria-label="上报间隔">
+        <option value="1" selected>每 1 秒</option>
+        <option value="2">每 2 秒</option>
+        <option value="5">每 5 秒</option>
+        <option value="10">每 10 秒</option>
+      </select>
+    </div>
+    <div class="tiles">
+      <div><b>亮度（相对值）</b><span id="amLevel">—</span><canvas id="amLevelChart"></canvas></div>
+      <div><b>色温（估算）</b><span id="amCct">—</span><canvas id="amCctChart"></canvas></div>
+      <div><b>响度（相对值）</b><span id="amDb">—</span><canvas id="amDbChart"></canvas></div>
+      <div><b>主频率</b><span id="amPeak">—</span><canvas id="amPeakChart"></canvas></div>
+    </div>
+    <p class="note" id="ambientNote">板子在本地把画面和声音算成这几个数再上报，画面和声音本身不会发出来。亮度和响度是相对值，色温是未校准的估算。</p>
+  </section>
+
+  <section>
+    <h2>媒体功能</h2>
+    <div class="row" style="margin-top:0">
+      <span id="mediaState"><span class="dot"></span>关闭</span>
+      <span style="flex:1"></span>
+      <select id="mediaMinutes" aria-label="开启时长">
+        <option value="10" selected>10 分钟</option>
+        <option value="30">30 分钟</option>
+        <option value="60">60 分钟</option>
+      </select>
+      <button id="mediaOn" disabled>开启</button>
+      <button id="mediaOff" class="ghost" disabled>关闭</button>
+    </div>
+    <p class="note" id="mediaNote">实时画面和拍照会把画面原样发出板子，默认关闭。开启后到时间自动关回。</p>
   </section>
 
   <section>
@@ -204,14 +245,23 @@ function renderDevices() {
   $('batteryFull').disabled = !ready;
   const status = devices.get(selected());
   const hasCamera = !!(status && status.online && status.capabilities && status.capabilities.camera);
-  $('snap').disabled = !ready || !hasCamera || snaps.size > 0;
+  const online = !!(status && status.online);
+  const media = online ? status.media : null;      // absent on firmware before 0.3
+  const mediaOn = media ? media.enabled : true;
+  renderMedia(ready && online, media);
+
+  $('needAmbient').disabled = !ready || !(online && status.capabilities && status.capabilities.ambient);
+  $('snap').disabled = !ready || !hasCamera || !mediaOn || snaps.size > 0;
   const canStream = !!(hasCamera && status.capabilities.camera.stream);
-  $('live').disabled = !ready || !canStream;
+  $('live').disabled = !ready || !canStream || !mediaOn;
+  if ($('live').checked && !mediaOn) stopLive('媒体功能已关闭，实时画面已停止。');
   if (!$('live').checked) {
-    $('liveNote').textContent = hasCamera && !canStream
-      ? '这块板子的固件不支持实时画面，请升级固件。'
+    $('liveNote').textContent = hasCamera && !canStream ? '这块板子的固件不支持实时画面，请升级固件。'
+      : !mediaOn ? '媒体功能处于关闭状态，请先在上面开启。'
       : LIVE_HINT;
   }
+  if (!mediaOn) $('photoNote').textContent = '媒体功能处于关闭状态，请先在上面开启。';
+  else if ($('photoNote').textContent.startsWith('媒体功能处于关闭')) $('photoNote').textContent = '';
   renderStatus();
 }
 
@@ -246,12 +296,13 @@ function publishDemand() {
   const need = {};
   if ($('needImu').checked) need.imu = { rate: Number($('rate').value) };
   if ($('live').checked) need.camera = { fps: Number($('liveFps').value), size: $('liveSize').value };
+  if ($('needAmbient').checked) need.ambient = { period: Number($('ambientPeriod').value) };
   const wanted = Object.keys(need).length > 0;
   client.publish(topic('demand/' + PROJECT_ID), JSON.stringify({ ttl: wanted ? DEMAND_TTL_SEC : 0, need }));
   if (wanted) lastDemandAt = performance.now();
 }
 
-const wantsAnything = () => $('needImu').checked || $('live').checked;
+const wantsAnything = () => $('needImu').checked || $('live').checked || $('needAmbient').checked;
 
 function updateDemandLoop() {
   endExpiryTest();
@@ -280,6 +331,8 @@ function onMessage(t, payload) {
     if (!known && devices.size === 1) { $('device').value = id; renderDevices(); }
   } else if (id !== selected()) {
     return;
+  } else if (suffix === 'telemetry/ambient') {
+    showAmbient(data);
   } else if (suffix === 'telemetry/imu') {
     for (const s of data.samples) samples.push(s);
     if (samples.length > WINDOW_SAMPLES) samples.splice(0, samples.length - WINDOW_SAMPLES);
@@ -308,7 +361,7 @@ function connectMqtt(settings) {
   client.on('connect', () => {
     setConn(true, '已连接');
     log('已连接 ' + url);
-    client.subscribe(['alex/v1/+/status', 'alex/v1/+/telemetry/imu', 'alex/v1/+/command/reply']);
+    client.subscribe(['alex/v1/+/status', 'alex/v1/+/telemetry/imu', 'alex/v1/+/telemetry/ambient', 'alex/v1/+/command/reply']);
     renderDevices();
     if ($('live').checked) client.subscribe(topic('telemetry/camera'));
     if (wantsAnything()) updateDemandLoop();
@@ -322,6 +375,7 @@ function disconnectMqtt() {
   if (!client) return;
   if (wantsAnything()) {
     $('needImu').checked = false;
+    $('needAmbient').checked = false;
     stopLive('');
     publishDemand();
   }
@@ -482,6 +536,90 @@ async function showSnapshot(reply, roundTripMs) {
     $('caption').textContent = 'AI 描述请求失败：' + e.message;
   }
 }
+
+// Media switch: raw pictures leave the board only while this is on.
+function renderMedia(usable, media) {
+  const state = $('mediaState');
+  state.replaceChildren();
+  const dot = document.createElement('span');
+  dot.className = 'dot' + (media && media.enabled ? ' on' : '');
+  const text = !media ? '这块板子的固件没有媒体开关'
+    : media.enabled ? '已开启，剩余约 ' + Math.ceil(media.remainingSec / 60) + ' 分钟'
+    : '关闭';
+  state.append(dot, text);
+  const remoteOk = !!(media && media.remoteAllowed);
+  $('mediaOn').disabled = !usable || !media || !remoteOk;
+  $('mediaOff').disabled = !usable || !media || !media.enabled;
+  $('mediaNote').textContent = media && !remoteOk
+    ? '设备设置为禁止远程开启，只能在板子的本地后台里开启媒体功能。'
+    : '实时画面和拍照会把画面原样发出板子，默认关闭。开启后到时间自动关回。';
+}
+
+function sendMedia(enable) {
+  const id = 'm' + Date.now();
+  pings.set(id, performance.now());
+  client.publish(topic('command'), JSON.stringify({ id, name: 'media', args: { enable, minutes: Number($('mediaMinutes').value) } }));
+  log(enable ? '请求开启媒体功能 ' + $('mediaMinutes').value + ' 分钟' : '请求关闭媒体功能');
+}
+$('mediaOn').onclick = () => sendMedia(true);
+$('mediaOff').onclick = () => sendMedia(false);
+
+// Ambient sensing: four numbers computed on the board, plus short histories.
+const AMBIENT_HISTORY = 120;
+const ambientSeries = { level: [], cct: [], db: [], peak: [] };
+
+function pushSeries(name, value) {
+  const series = ambientSeries[name];
+  series.push(value === null || value === undefined ? null : Number(value));
+  if (series.length > AMBIENT_HISTORY) series.shift();
+}
+
+function drawSpark(canvas, series) {
+  const dpr = devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const values = series.filter(v => v !== null);
+  if (values.length < 2) return;
+  let lo = Math.min(...values), hi = Math.max(...values);
+  if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--c3');
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  let drawing = false;
+  series.forEach((v, i) => {
+    if (v === null) { drawing = false; return; }   // gaps where there was no value
+    const x = i / (AMBIENT_HISTORY - 1) * w;
+    const y = h - 3 - (v - lo) / (hi - lo) * (h - 6);
+    drawing ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    drawing = true;
+  });
+  ctx.stroke();
+}
+
+function showAmbient(data) {
+  const light = data.light, sound = data.sound;
+  $('amLevel').textContent = !light ? '不可用' : light.level === null ? '不支持' : light.level;
+  $('amCct').textContent = !light ? '不可用' : light.cct === null ? '—' : '约 ' + light.cct + ' K';
+  $('amDb').textContent = !sound ? '不可用' : sound.db + ' dB';
+  $('amPeak').textContent = !sound ? '不可用' : sound.peakHz === null ? '无明显音调' : sound.peakHz + ' Hz';
+  pushSeries('level', light ? light.level : null);
+  pushSeries('cct', light ? light.cct : null);
+  pushSeries('db', sound ? sound.db : null);
+  pushSeries('peak', sound ? sound.peakHz : null);
+  drawSpark($('amLevelChart'), ambientSeries.level);
+  drawSpark($('amCctChart'), ambientSeries.cct);
+  drawSpark($('amDbChart'), ambientSeries.db);
+  drawSpark($('amPeakChart'), ambientSeries.peak);
+}
+
+$('needAmbient').onchange = () => {
+  updateDemandLoop();
+  log($('needAmbient').checked ? '已声明需要环境感知，每 ' + $('ambientPeriod').value + ' 秒' : '已撤销环境感知需求');
+};
+$('ambientPeriod').onchange = () => { if ($('needAmbient').checked) updateDemandLoop(); };
 
 // Live view: a demand-driven stream of JPEG frames over MQTT. Separate from
 // the snapshot command, which uploads one photo to the gateway for AI.
