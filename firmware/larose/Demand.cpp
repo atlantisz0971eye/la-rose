@@ -6,6 +6,7 @@ const uint32_t MIN_TTL_SEC = 5;
 const uint32_t MAX_TTL_SEC = 300;
 const uint16_t SUPPORTED_RATES[] = { 10, 50, 100 };
 const uint8_t SUPPORTED_CAMERA_FPS[] = { 1, 2, 5 };
+const uint8_t SUPPORTED_AMBIENT_PERIODS[] = { 1, 2, 5, 10 };
 
 struct Entry {
   bool used = false;
@@ -60,6 +61,10 @@ const char *Demand::normalizeCameraSize(const char *requested) {
   return requested && strcasecmp(requested, "VGA") == 0 ? "VGA" : "QVGA";
 }
 
+uint8_t Demand::normalizeAmbientPeriod(uint32_t requested) {
+  return roundUp(SUPPORTED_AMBIENT_PERIODS, requested);
+}
+
 void Demand::set(const char *project, const Need &need, uint32_t ttlSec) {
   prune();
   Entry *e = find(project);
@@ -89,6 +94,10 @@ void Demand::set(const char *project, const Need &need, uint32_t ttlSec) {
     e->need.camera = true;
     e->need.cameraFps = normalizeCameraFps(need.cameraFps);
     strlcpy(e->need.cameraSize, normalizeCameraSize(need.cameraSize), sizeof(e->need.cameraSize));
+  }
+  if (need.ambient) {
+    e->need.ambient = true;
+    e->need.ambientPeriod = normalizeAmbientPeriod(need.ambientPeriod);
   }
   e->startMs = millis();
   e->ttlMs = constrain(ttlSec, MIN_TTL_SEC, MAX_TTL_SEC) * 1000UL;
@@ -133,6 +142,11 @@ Need Demand::effective() {
         strlcpy(result.cameraSize, e.need.cameraSize, sizeof(result.cameraSize));
       }
     }
+    if (e.need.ambient) {
+      // The most frequent request wins
+      if (!result.ambient || e.need.ambientPeriod < result.ambientPeriod) result.ambientPeriod = e.need.ambientPeriod;
+      result.ambient = true;
+    }
   }
 
   // The manual override replaces only the IMU part
@@ -166,5 +180,6 @@ void Demand::describe(JsonArray out) {
       need["camera"]["fps"] = e.need.cameraFps;
       need["camera"]["size"] = e.need.cameraSize;
     }
+    if (e.need.ambient) need["ambient"]["period"] = e.need.ambientPeriod;
   }
 }

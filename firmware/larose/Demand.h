@@ -14,12 +14,17 @@ struct Need {
   uint8_t cameraFps = 0;       // one of the supported frame rates
   char cameraSize[8] = "";     // "QVGA" or "VGA"
 
+  // Ambient sensing: light and sound reduced to numbers on the board.
+  bool ambient = false;
+  uint8_t ambientPeriod = 0;   // seconds between readings
+
   bool any() const {
-    return imu || camera;
+    return imu || camera || ambient;
   }
   bool operator==(const Need &other) const {
     return imu == other.imu && imuRate == other.imuRate && camera == other.camera
-           && cameraFps == other.cameraFps && strcmp(cameraSize, other.cameraSize) == 0;
+           && cameraFps == other.cameraFps && strcmp(cameraSize, other.cameraSize) == 0
+           && ambient == other.ambient && ambientPeriod == other.ambientPeriod;
   }
 };
 
@@ -46,6 +51,7 @@ bool pollChanged();
 uint16_t normalizeRate(uint32_t requested);
 uint8_t normalizeCameraFps(uint32_t requested);
 const char *normalizeCameraSize(const char *requested);
+uint8_t normalizeAmbientPeriod(uint32_t requested);
 
 // Fills `out` with the list of live demands, for status and the admin API.
 void describe(JsonArray out);
