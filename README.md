@@ -2,7 +2,7 @@
 
 通用具身感知套件：Seeed XIAO ESP32S3 Sense + MPU6050 + 锂电池，通过 2.4G WiFi 和 MQTT 接入各个网页项目，并带一个本地后台。
 
-架构与协议见 [ARCHITECTURE.md](ARCHITECTURE.md)。当前进度：v0.1 已完成（WiFi 与配网热点、本地后台、MQTT 上的状态 / IMU 数据 / 需求 / 指令、测试网页）；v0.2 进行中，摄像头可在本地后台拍照预览，也可由网页通过 MQTT 触发拍照并上传到设备网关，网关目前只在本地运行，尚未部署。
+架构与协议见 [ARCHITECTURE.md](ARCHITECTURE.md)。当前进度：v0.1（WiFi 与配网热点、本地后台、MQTT 上的状态 / IMU 数据 / 需求 / 指令）和 v0.2（摄像头、设备网关、网页触发拍照、AI 描述、登录）已完成，网关部署在 Vercel。
 
 ## 目录
 
@@ -54,6 +54,8 @@ http://<设备ID>.local
 
 板子 15 秒内连不上 WiFi 时会开启名为 `LaRose-xxxxxx` 的配网热点（密码同样是 `ADMIN_PASS`），连上后打开 `http://192.168.4.1` 修改 WiFi。热点 3 分钟无人连接会自动重启重试。
 
+修改 WiFi 时建议点"扫描附近的 WiFi"从列表里选，不要手打名称：名称必须逐字符一致，iPhone 热点名里的撇号（`’`）尤其容易打错。连接失败后，后台的 WiFi 设置一栏会显示原因（找不到网络 / 密码不正确）。
+
 ## 设备网关与测试网页
 
 网关是一个独立的小项目，三个接口：
@@ -78,12 +80,13 @@ cd gateway && npm install && npm run dev
 - `GATEWAY_DEVICE_TOKEN`、`GATEWAY_WEB_TOKEN`：板子和其他服务用的 token。
 - `GATEWAY_ACCESS_KEY`：网页登录口令，至少 20 位。`GATEWAY_SESSION_SECRET`：签名会话用，至少 32 位。
 - `MQTT_WEB_HOST`、`MQTT_WEB_PORT`、`MQTT_WEB_USER`、`MQTT_WEB_PASS`：发给已登录网页的 MQTT 账号。
-- 可选的 `GEMINI_API_KEY`（在 Google AI Studio 里创建；默认模型 `gemini-4-hydrogen`，可用 `GEMINI_MODEL` 改）。没有配置 Blob 存储时，照片保存在 `gateway/.data/` 下，仅用于开发。
+- 可选的 `GEMINI_API_KEY`（在 Google AI Studio 里创建；默认模型 `gemini-4-hydrogen`，可用 `GEMINI_MODEL` 改）。
+- 可选的 `MEDIA_RETENTION_DAYS`：照片保留天数，默认 7，填 0 表示永久保留。每次有新照片上传时，网关顺带删除过期的照片。没有配置 Blob 存储时，照片保存在 `gateway/.data/` 下，仅用于开发。
 
 打开 `http://localhost:3210` 就是测试网页：
 
 1. 输入访问口令登录，页面会自动连接 MQTT，设备上线后出现在列表里。刷新页面不用重新登录。
-2. 勾选"需要 IMU"可看实时曲线；取消勾选或关闭页面后板子停止上报（异常断开时最长 30 秒后过期）。
+2. 勾选"需要 IMU"可看实时曲线；取消勾选或关闭页面后板子停止上报（异常断开时最长 30 秒后过期）。"模拟异常断开"按钮会停止续期但不通知板子，用来验证过期机制，页面会显示板子实际隔了多久停止。
 3. 在"摄像头"一栏点"拍照"：网页发指令，板子拍照上传到网关，网页显示照片和 AI 描述。
 
 板子要能访问网关：本地开发时 `secrets.h` 里的 `GATEWAY_URL` 填这台电脑的局域网地址（如 `http://192.168.0.6:3210`），板子和电脑须在同一网络。电脑的局域网地址变了要改这个值并重新烧录。
@@ -95,7 +98,8 @@ cd gateway && npm install && npm run dev
 - IMU "关闭"只是停止采样上报，传感器本身没有断电。
 - 摄像头开机后一直保持初始化状态，不用时没有断电。
 - 实时预览是连续请求单张照片，不是视频流，帧率较低。
-- 网关尚未部署到 Vercel；Vercel Blob 存储那条代码路径没有运行过。
+- 过期照片只在有新照片上传时才清理，长时间不拍照则旧照片会一直留着。
+- IMU 采样由主循环驱动，平均速率准确，但单个采样间隔会有几毫秒到几十毫秒的抖动。
 - 登录接口没有限制尝试次数，安全性依赖访问口令足够长。
 - 其他域名下的网页项目还不能用会话登录（cookie 不跨站），接入方式待 JS SDK 阶段确定。
 - 麦克风尚未接入。
