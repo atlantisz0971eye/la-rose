@@ -16,16 +16,19 @@
 namespace {
 const char *NVS_NAMESPACE = "larose";
 
-// Assumed current draw at the battery, from Seeed's published figures for
-// the XIAO ESP32S3 Sense on a 3.8 V supply: WiFi active with the expansion
-// board 110 mA, webcam application average 155 mA. Not measured on this unit.
-const float DRAW_BASE_MA = 110.0f;           // WiFi + MQTT, camera idle
+// Current draw at the battery. The base figure comes from a discharge test on
+// this unit (2026-11-16): idle on WiFi with the IMU wired, from a full charge
+// to dropping off the network took 8.44 h, which is 118 mA against the nominal
+// 1000 mAh. The other two are still assumptions: Seeed's published webcam
+// average for the XIAO ESP32S3 Sense is 155 mA.
+const float DRAW_BASE_MA = 118.0f;           // WiFi + MQTT, camera idle
 const float DRAW_IMU_EXTRA_MA = 10.0f;       // frequent small publishes
 const float DRAW_CAMERA_STREAM_MA = 155.0f;  // replaces the base figure
 
-// While a USB host is attached the battery charges instead. Seeed lists
-// 50 mA for the base board and no figure for the Sense; assume the lower one.
-const float CHARGE_MA = 50.0f;
+// While a USB host is attached the battery charges instead. Average over one
+// charge on this unit: from run-flat to the charge LED going out took about
+// 11.2 h with the board idle on WiFi.
+const float CHARGE_MA = 89.0f;
 
 const uint32_t DEFAULT_CAPACITY_MAH = 1000;
 const uint32_t MIN_CAPACITY_MAH = 50;
