@@ -12,19 +12,21 @@
 #include "Mic.h"
 #include "Net.h"
 #include "Sampler.h"
+#include "Settings.h"
 #include "Uploader.h"
 #include "secrets.h"
 
 namespace {
 const uint32_t RECONNECT_INTERVAL_MS = 5000;
 const uint32_t STATUS_INTERVAL_MS = 60000;
-const uint16_t MQTT_BUFFER_SIZE = 2048;
+const uint16_t MQTT_BUFFER_SIZE = 3072;
 const uint32_t DEFAULT_TTL_SEC = 30;
 const uint16_t DEFAULT_IMU_RATE = 50;
 const uint8_t DEFAULT_CAMERA_FPS = 2;
 const uint8_t DEFAULT_AMBIENT_PERIOD = 1;
 const uint16_t DEFAULT_MEDIA_MINUTES = 10;
 const size_t FRAME_CHUNK_BYTES = 1024;
+const size_t MAX_SCAN_RESULTS = 15;  // keeps the reply inside the MQTT buffer
 
 NetworkClientSecure tls;
 PubSubClient mqtt(tls);
@@ -51,6 +53,13 @@ struct PendingSnapshot {
   String size;
 };
 PendingSnapshot pendingSnapshot;
+
+// A WiFi scan also takes seconds and is run from the main loop.
+struct PendingScan {
+  bool active = false;
+  String commandId;
+};
+PendingScan pendingScan;
 
 void publishReply(JsonDocument &reply) {
   String out;
@@ -86,6 +95,27 @@ void runPendingSnapshot() {
   if (error.length()) reply["error"] = error;
   Serial.printf("[camera] snapshot command %s in %lu ms%s%s\n", error.length() ? "failed" : "uploaded",
                 (unsigned long)(millis() - t0), error.length() ? ": " : "", error.c_str());
+  publishReply(reply);
+}
+
+void runPendingScan() {
+  if (!pendingScan.active) return;
+  pendingScan.active = false;
+
+  JsonDocument found;
+  bool ok = Net::scan(found.to<JsonArray>());
+  JsonDocument reply;
+  reply["id"] = pendingScan.commandId;
+  reply["ok"] = ok;
+  if (ok) {
+    JsonArray networks = reply["result"]["networks"].to<JsonArray>();
+    for (JsonObject item : found.as<JsonArray>()) {
+      if (networks.size() >= MAX_SCAN_RESULTS) break;  // strongest first
+      networks.add(item);
+    }
+  } else {
+    reply["error"] = "scan failed";
+  }
   publishReply(reply);
 }
 
@@ -154,6 +184,40 @@ void handleCommand(JsonDocument &doc) {
     Battery::markFull();
     reply["ok"] = true;
     statusDue = true;
+  } else if (name == "wifi_scan") {
+    if (pendingScan.active) {
+      reply["ok"] = false;
+      reply["error"] = "busy with another scan";
+    } else {
+      pendingScan.active = true;
+      pendingScan.commandId = id;
+      return;  // the reply is sent once the scan finishes
+    }
+  } else if (name == "wifi_save") {
+    // Remembers a network without leaving the current one: the board moves
+    // to it when the connection drops or after a restart.
+    String ssid = doc["args"]["ssid"] | "";
+    String pass = doc["args"]["pass"] | "";
+    if (ssid.length() == 0 || ssid.length() > 32) {
+      reply["ok"] = false;
+      reply["error"] = "ssid must be 1-32 characters";
+    } else if (pass.length() > 63) {
+      reply["ok"] = false;
+      reply["error"] = "password too long";
+    } else {
+      Settings::saveWifi(ssid, pass);
+      reply["ok"] = true;
+      statusDue = true;
+    }
+  } else if (name == "wifi_forget") {
+    String ssid = doc["args"]["ssid"] | "";
+    if (Settings::forgetWifi(ssid)) {
+      reply["ok"] = true;
+      statusDue = true;
+    } else {
+      reply["ok"] = false;
+      reply["error"] = "not a saved network";
+    }
   } else if (name == "snapshot") {
     String size = doc["args"]["size"] | "VGA";
     const char *problem = nullptr;
@@ -238,6 +302,7 @@ void MqttLink::loop() {
   }
   mqtt.loop();
   runPendingSnapshot();
+  runPendingScan();
 
   if (statusDue || millis() - lastStatusMs > STATUS_INTERVAL_MS) {
     statusDue = false;
@@ -271,6 +336,17 @@ void MqttLink::publishStatus() {
   Battery::describe(doc["battery"].to<JsonObject>());
   doc["rssi"] = Net::rssi();
   doc["ip"] = Net::ip();
+  // Network names only: passwords never leave the board
+  JsonObject wifi = doc["wifi"].to<JsonObject>();
+  wifi["ssid"] = Net::ssid();
+  JsonArray saved = wifi["saved"].to<JsonArray>();
+  WifiNetwork known[Settings::MAX_WIFI_NETWORKS + 1];
+  size_t knownCount = Settings::wifiNetworks(known, Settings::MAX_WIFI_NETWORKS + 1);
+  for (size_t i = 0; i < knownCount; i++) {
+    JsonObject item = saved.add<JsonObject>();
+    item["ssid"] = known[i].ssid;
+    item["builtin"] = known[i].builtin;
+  }
   doc["uptime"] = millis() / 1000;
 
   Capabilities::describe(doc["capabilities"].to<JsonObject>());
@@ -294,7 +370,9 @@ void MqttLink::publishStatus() {
 
   String out;
   serializeJson(doc, out);
-  mqtt.publish(topicStatus, out.c_str(), true);
+  if (!mqtt.publish(topicStatus, out.c_str(), true)) {
+    Serial.printf("[mqtt] status not sent (%u bytes)\n", (unsigned)out.length());
+  }
 }
 
 bool MqttLink::publishImuBatch(uint32_t t0, uint16_t dtMs, const ImuSample *samples, size_t count) {
