@@ -40,6 +40,11 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
   .dot.on { background:#2e9e5b; }
   p.note { color:var(--mute); margin:8px 0 0; font-size:13px; }
   ul { margin:0; padding-left:18px; }
+  ul.saved { list-style:none; padding:0; margin:0 0 10px; }
+  ul.saved li { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
+  ul.saved span { flex:1; word-break:break-all; }
+  ul.saved small { color:var(--mute); }
+  ul.saved button { padding:3px 10px; background:transparent; color:var(--accent); }
 </style>
 </head>
 <body>
@@ -135,6 +140,7 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
   <section>
     <h2>WiFi 设置</h2>
     <p class="note" id="joinNote" hidden></p>
+    <ul class="saved" id="saved"></ul>
     <div class="row" style="margin-bottom:8px">
       <button id="scan" type="button">扫描附近的 WiFi</button>
       <select id="networks" hidden aria-label="扫描到的网络"></select>
@@ -144,7 +150,8 @@ const char ADMIN_PAGE[] PROGMEM = R"HTML(<!doctype html>
       <input id="pass" type="password" placeholder="密码" autocomplete="new-password">
       <button id="saveWifi">保存并重启</button>
     </div>
-    <p class="note" id="wifiNote">保存后设备会重启并尝试连接新网络。</p>
+    <p class="note" id="wifiNote">保存后设备会重启并优先连接新网络，之前保存的网络会保留。</p>
+    <p class="note">最多保存 5 个网络。掉线约 20 秒后，设备会自动搜索并连接信号范围内的已保存网络，排在前面的优先。</p>
   </section>
 </main>
 
@@ -218,6 +225,8 @@ async function refresh() {
     if (info.wifi.joinError) {
       joinNote.textContent = '上次连接“' + info.wifi.wanted + '”失败：' + (reasons[info.wifi.joinError] || info.wifi.joinError);
     }
+
+    renderSaved(info.wifi);
 
     cameraReady = info.camera.present;
     if (!cameraReady) $('shotNote').textContent = '没有检测到摄像头。';
@@ -387,6 +396,44 @@ $('scan').onclick = async () => {
   }
 };
 
+let savedKey = '';
+function renderSaved(wifi) {
+  const saved = wifi.saved || [];
+  // Rebuild only on change, so a button is not replaced while being pressed
+  const key = JSON.stringify([saved, wifi.mode, wifi.ssid]);
+  if (key === savedKey) return;
+  savedKey = key;
+  const list = $('saved');
+  list.replaceChildren();
+  for (const n of saved) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = n.ssid;
+    li.append(name);
+    const tags = [];
+    if (wifi.mode === 'sta' && wifi.ssid === n.ssid) tags.push('已连接');
+    if (n.builtin) tags.push('固件内置');
+    if (tags.length) {
+      const tag = document.createElement('small');
+      tag.textContent = tags.join(' · ');
+      li.append(tag);
+    }
+    if (!n.builtin) {
+      const forget = document.createElement('button');
+      forget.type = 'button';
+      forget.textContent = '忘记';
+      forget.onclick = async () => {
+        if (!confirm('忘记“' + n.ssid + '”？设备之后不会再自动连接它。')) return;
+        const res = await api('/api/wifi/forget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ssid: n.ssid }) });
+        $('wifiNote').textContent = res.ok ? '已忘记“' + n.ssid + '”。' : '操作失败：' + (res.error || '');
+        refresh();
+      };
+      li.append(forget);
+    }
+    list.append(li);
+  }
+}
+
 $('networks').onchange = () => {
   if (!$('networks').value) return;
   $('ssid').value = $('networks').value;
@@ -397,7 +444,7 @@ $('saveWifi').onclick = async () => {
   const ssid = $('ssid').value.trim();
   if (!ssid) { $('wifiNote').textContent = '请填写网络名称。'; return; }
   const res = await api('/api/wifi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ssid, pass: $('pass').value }) });
-  $('wifiNote').textContent = res.ok ? '已保存，设备正在重启。连不上时它会重新开启配网热点。' : '保存失败：' + (res.error || '');
+  $('wifiNote').textContent = res.ok ? '已保存，设备正在重启。连不上时它会改连其他已保存的网络，都连不上才开启配网热点。' : '保存失败：' + (res.error || '');
 };
 
 refresh(); refreshImu();

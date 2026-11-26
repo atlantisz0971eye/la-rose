@@ -56,6 +56,15 @@ void handleInfo() {
   wifi["rssi"] = Net::rssi();
   wifi["wanted"] = Net::wantedSsid();
   wifi["joinError"] = Net::joinError();
+  // Names only: passwords never leave the board
+  JsonArray saved = wifi["saved"].to<JsonArray>();
+  WifiNetwork known[Settings::MAX_WIFI_NETWORKS + 1];
+  size_t knownCount = Settings::wifiNetworks(known, Settings::MAX_WIFI_NETWORKS + 1);
+  for (size_t i = 0; i < knownCount; i++) {
+    JsonObject item = saved.add<JsonObject>();
+    item["ssid"] = known[i].ssid;
+    item["builtin"] = known[i].builtin;
+  }
 
   JsonObject mqtt = doc["mqtt"].to<JsonObject>();
   mqtt["host"] = MqttLink::host();
@@ -210,6 +219,20 @@ void handleSnapshot() {
   Camera::release(frame);
 }
 
+// POST /api/wifi/forget {"ssid": "..."} -> removes one saved network
+void handleWifiForget() {
+  if (!authorized()) return;
+  JsonDocument body;
+  if (deserializeJson(body, server.arg("plain"))) return sendError(400, "invalid JSON");
+  String ssid = body["ssid"] | "";
+  if (!Settings::forgetWifi(ssid)) return sendError(404, "not a saved network");
+  JsonDocument doc;
+  doc["ok"] = true;
+  sendJson(200, doc);
+}
+
+// POST /api/wifi {"ssid": "...", "pass": "..."} -> saves the network as the
+// preferred one and restarts; the other saved networks are kept.
 void handleWifi() {
   if (!authorized()) return;
   JsonDocument body;
@@ -242,6 +265,7 @@ void AdminHttp::begin() {
   server.on("/api/media", HTTP_POST, handleMedia);
   server.on("/api/battery", HTTP_POST, handleBattery);
   server.on("/api/wifi", HTTP_POST, handleWifi);
+  server.on("/api/wifi/forget", HTTP_POST, handleWifiForget);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.onNotFound([]() {
     sendError(404, "not found");
