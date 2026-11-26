@@ -4,8 +4,19 @@
     {
       "name": "gateway",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["/Volumes/alex_disk/la-rose/gateway/dev-server.mjs"],
+      "runtimeArgs": [
+        "/Volumes/alex_disk/la-rose/gateway/dev-server.mjs"
+      ],
       "port": 3210
+    },
+    {
+      "name": "admin-preview",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "/Volumes/alex_disk/la-rose/tools/admin_preview.py",
+        "8931"
+      ],
+      "port": 8931
     }
   ]
 }
