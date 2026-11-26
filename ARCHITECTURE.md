@@ -137,6 +137,16 @@ alex/v1/{设备ID}/command/reply       板子 → 网页   指令执行结果
 { "id": "c1", "ok": true, "result": { "mediaId": "…", "width": 640, "height": 480, "bytes": 23456, "ms": 850 } }
 ```
 
+可用指令：`ping`、`restart`、`snapshot`、`media`、`battery_full`，以及 WiFi 管理三条：
+
+| 指令 | 参数 | 结果 |
+|---|---|---|
+| `wifi_scan` | 无 | `result.networks`：设备附近的网络（`ssid`、`rssi`、`secure`），最强的在前，最多 15 个 |
+| `wifi_save` | `ssid`、`pass` | 设备记住这个网络并排到最前，不会立刻切换 |
+| `wifi_forget` | `ssid` | 从设备里删除这个网络 |
+
+已保存的网络名称随 `status` 上报在 `wifi.saved` 里（`wifi.ssid` 是当前连接的网络），密码不会离开设备。
+
 数据分成两层：
 
 - **环境感知**（`need.ambient`，主题 `telemetry/ambient`）：板子在本地把画面和声音算成几个数再上报，画面和声音本身不离开板子。不受媒体开关限制。
