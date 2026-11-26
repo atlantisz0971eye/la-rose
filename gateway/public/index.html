@@ -3,143 +3,343 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>La Rose 协议测试页</title>
+<title>La Rose 控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23b3263a'/%3E%3Cpath d='M16 9a6 6 0 1 1-6 6 4 4 0 1 1 8 0 2 2 0 1 1-4 0' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
-  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --mute:#6b6b70; --line:#e3e1dc; --accent:#b3263a;
-          --c1:#c8402f; --c2:#2f7d4f; --c3:#2f62c8; --grid:#ecebe7; }
+  :root {
+    --bg:#f4f1ec; --card:#fffdfa; --soft:#f1ece5; --ink:#1c1a19; --mute:#6f6a65; --faint:#9b958f;
+    --line:#e4ddd4; --accent:#b3263a; --accent-ink:#fff; --accent-soft:rgba(179,38,58,.09);
+    --ok:#2f8a55; --ok-soft:rgba(47,138,85,.11); --warn:#b7791f; --warn-soft:rgba(183,121,31,.12);
+    --c1:#c8402f; --c2:#2f7d4f; --c3:#2f62c8; --c4:#b7791f; --grid:#ebe5dd;
+    --term:#1b1918; --term-ink:#d9d3cd;
+    --shadow:0 1px 2px rgba(40,30,20,.04), 0 4px 16px rgba(40,30,20,.04);
+    --mono:ui-monospace, "SF Mono", Menlo, monospace;
+  }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#161617; --card:#222224; --ink:#f2f2f3; --mute:#a0a0a6; --line:#38383c; --accent:#ef6b7d;
-            --c1:#ff8a75; --c2:#6fd197; --c3:#7fa8ff; --grid:#2e2e31; }
+    :root {
+      --bg:#121112; --card:#1b191a; --soft:#242122; --ink:#f3efec; --mute:#a59e98; --faint:#77716c;
+      --line:#302c2d; --accent:#ef6b7d; --accent-ink:#1b0a0d; --accent-soft:rgba(239,107,125,.12);
+      --ok:#5fcf8c; --ok-soft:rgba(95,207,140,.12); --warn:#e0a84a; --warn-soft:rgba(224,168,74,.13);
+      --c1:#ff8a75; --c2:#6fd197; --c3:#7fa8ff; --c4:#e8b75c; --grid:#2a2627;
+      --term:#0d0c0c; --term-ink:#cfc8c2;
+      --shadow:none;
+    }
   }
   * { box-sizing:border-box; }
-  body { margin:0; padding:16px; background:var(--bg); color:var(--ink);
-         font:15px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif; }
-  main { max-width:860px; margin:0 auto; display:grid; gap:14px; }
-  h1 { font-size:20px; margin:4px 0; }
-  h2 { font-size:13px; margin:0 0 10px; color:var(--mute); font-weight:600; letter-spacing:.04em; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px; }
-  label { display:grid; gap:3px; font-size:12px; color:var(--mute); }
-  input, select, button { font:inherit; padding:7px 10px; border-radius:8px; border:1px solid var(--line);
-                          background:var(--bg); color:var(--ink); min-width:0; }
-  button { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; }
-  button.ghost { background:transparent; color:var(--ink); border-color:var(--line); }
-  button:disabled { opacity:.45; cursor:default; }
-  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
-  .check { display:flex; flex-direction:row; align-items:center; gap:6px; font-size:15px; color:var(--ink); }
-  dl { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:0; }
-  dt { color:var(--mute); } dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; word-break:break-all; }
-  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#999; margin-right:6px; }
-  .dot.on { background:#2e9e5b; }
-  canvas { width:100%; height:170px; display:block; }
-  .legend { display:flex; gap:14px; font-size:12px; color:var(--mute); margin:6px 0 2px; }
-  .legend i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:5px; vertical-align:middle; }
-  pre { margin:0; max-height:170px; overflow:auto; font:12px/1.5 ui-monospace, Menlo, monospace;
-        color:var(--mute); white-space:pre-wrap; word-break:break-all; }
-  .note { color:var(--mute); font-size:13px; margin:8px 0 0; }
-  #app { display:grid; gap:14px; }
   [hidden] { display:none !important; }
-  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; margin-top:12px; }
-  .tiles > div { background:var(--bg); border-radius:8px; padding:8px 10px; }
-  .tiles b { display:block; font-size:12px; color:var(--mute); font-weight:500; }
-  .tiles span { font-size:20px; font-variant-numeric:tabular-nums; }
-  .tiles canvas { height:44px; margin-top:4px; }
-  #liveView { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
-              background:var(--bg); border-radius:8px; margin-top:12px; }
-  #photo { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
-           background:var(--bg); border-radius:8px; margin-top:12px; }
-  #caption { margin:10px 0 0; white-space:pre-wrap; }
-  ul.saved { list-style:none; padding:0; margin:0; }
-  ul.saved li { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
-  ul.saved span { flex:1; word-break:break-all; }
-  ul.saved small { color:var(--mute); }
-  ul.saved button { padding:3px 10px; }
+  html { scroll-padding-top:72px; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+         -webkit-font-smoothing:antialiased; }
+  h1, h2, h3, p { margin:0; }
+  .num { font-variant-numeric:tabular-nums; }
+
+  /* Controls */
+  input, select, button { font:inherit; font-size:14px; padding:7px 11px; border-radius:9px;
+                          border:1px solid var(--line); background:var(--card); color:var(--ink); min-width:0; }
+  select { padding-right:28px; appearance:none; cursor:pointer;
+           background-image:linear-gradient(45deg, transparent 50%, var(--mute) 50%), linear-gradient(135deg, var(--mute) 50%, transparent 50%);
+           background-position:calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size:5px 5px; background-repeat:no-repeat; }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  button { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); cursor:pointer; font-weight:500; }
+  button.ghost { background:transparent; color:var(--ink); border-color:var(--line); }
+  button.ghost:hover:not(:disabled) { background:var(--soft); }
+  button:disabled, select:disabled { opacity:.45; cursor:default; }
+  .field { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--mute); }
+
+  /* Toggle switch: a real checkbox kept for keyboard and screen readers */
+  .switch { position:relative; display:inline-flex; align-items:center; gap:9px; cursor:pointer; font-size:14px; user-select:none; }
+  .switch input { position:absolute; opacity:0; width:38px; height:22px; margin:0; cursor:inherit; }
+  .switch .track { width:38px; height:22px; border-radius:11px; background:var(--line); position:relative; transition:background .15s; flex:none; }
+  .switch .track::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%;
+                          background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .15s; }
+  .switch input:checked + .track { background:var(--ok); }
+  .switch input:checked + .track::after { transform:translateX(16px); }
+  .switch input:focus-visible + .track { outline:2px solid var(--accent); outline-offset:2px; }
+  .switch:has(input:disabled) { opacity:.45; cursor:default; }
+
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
+  .dot.on { background:var(--ok); box-shadow:0 0 0 3px var(--ok-soft); }
+  .pill { display:inline-flex; align-items:center; gap:7px; padding:4px 11px; border-radius:999px; font-size:13px;
+          background:var(--soft); color:var(--mute); white-space:nowrap; }
+  .pill.on { background:var(--ok-soft); color:var(--ink); }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12.5px;
+          border:1px solid var(--line); color:var(--mute); }
+  .chip.on { border-color:transparent; background:var(--ok-soft); color:var(--ink); }
+  .chip.on::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--ok); }
+  .topic { font:11.5px/1.4 var(--mono); color:var(--mute); background:var(--soft); padding:2px 7px; border-radius:6px; white-space:nowrap; }
+  .note { color:var(--mute); font-size:13px; }
+
+  /* Header */
+  .top { position:sticky; top:0; z-index:10; display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center;
+         padding:10px max(16px, calc((100vw - 1180px) / 2)); border-bottom:1px solid var(--line);
+         background:color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter:saturate(1.4) blur(12px); -webkit-backdrop-filter:saturate(1.4) blur(12px); }
+  .brand { display:flex; align-items:center; gap:10px; margin-right:auto; }
+  .brand svg { width:30px; height:30px; flex:none; }
+  .brand b { display:block; font-size:16px; letter-spacing:.01em; }
+  .brand small { display:block; font-size:12px; color:var(--mute); margin-top:-2px; }
+  .top-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .top-controls select { max-width:220px; font-family:var(--mono); font-size:13px; }
+
+  /* Login */
+  .login { min-height:100vh; display:grid; place-items:center; padding:24px 16px; }
+  .login-card { width:100%; max-width:380px; background:var(--card); border:1px solid var(--line); border-radius:18px;
+                padding:32px 28px 26px; box-shadow:var(--shadow); text-align:center; }
+  .login-card svg { width:52px; height:52px; }
+  .login-card h1 { font-size:24px; margin-top:12px; letter-spacing:.01em; }
+  .login-card > p { color:var(--mute); font-size:14px; margin-top:4px; }
+  .login-card form { display:grid; gap:10px; margin-top:22px; }
+  .login-card input, .login-card button { padding:10px 12px; font-size:15px; }
+  .login-card .note { margin-top:12px; min-height:1.5em; }
+
+  /* Layout */
+  main { max-width:1180px; margin:0 auto; padding:20px 16px 56px; display:grid; gap:16px; }
+  .cols { display:grid; gap:16px; grid-template-columns:1fr; align-items:start; }
+  @media (min-width:920px) { .cols { grid-template-columns:1fr 1fr; } .cols.wide-left { grid-template-columns:1.35fr 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 20px; box-shadow:var(--shadow); min-width:0; }
+  .card-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; }
+  .card-head h2 { font-size:16px; font-weight:600; margin-right:auto; }
+  .card-head h2 small { font-size:12.5px; font-weight:400; color:var(--mute); margin-left:8px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin-top:14px; }
+  .card .note { margin-top:12px; }
+  .banner { padding:10px 14px; border-radius:12px; background:var(--warn-soft); color:var(--ink); font-size:14px; }
+  .banner:empty { display:none; }
+
+  .layer { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-top:12px; padding:0 2px; }
+  .layer h3 { font-size:13px; font-weight:600; letter-spacing:.08em; color:var(--accent); }
+  .layer p { font-size:13px; color:var(--mute); }
+
+  /* Overview */
+  .ov-head { display:flex; flex-wrap:wrap; gap:12px 16px; align-items:center; }
+  .ov-name { margin-right:auto; min-width:0; }
+  .ov-name .eyebrow { font-size:12px; color:var(--mute); }
+  .ov-name h1 { font:600 22px/1.25 var(--mono); letter-spacing:-.01em; word-break:break-all; display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+  .ov-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-top:16px; }
+  .tile { background:var(--soft); border-radius:12px; padding:12px 14px; display:grid; gap:2px; align-content:start; min-width:0; }
+  .tile .k { font-size:12px; color:var(--mute); }
+  .tile .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.3; }
+  .tile .sub { font-size:12px; color:var(--mute); overflow-wrap:anywhere; }
+  .meter { height:5px; border-radius:3px; background:var(--line); overflow:hidden; margin:5px 0 3px; }
+  .meter i { display:block; height:100%; background:var(--ok); border-radius:3px; }
+  .meter.low i { background:var(--accent); }
+  .bars { display:inline-flex; gap:3px; align-items:flex-end; height:14px; margin-left:8px; vertical-align:-1px; }
+  .bars i { width:4px; border-radius:1px; background:var(--line); }
+  .bars i.on { background:var(--ok); }
+  .ov-foot { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }
+  .ov-foot .k { font-size:12.5px; color:var(--mute); margin-right:2px; }
+  details { margin-top:14px; border-top:1px solid var(--line); padding-top:10px; }
+  summary { cursor:pointer; font-size:13px; color:var(--mute); }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 18px; margin:10px 0 0; font-size:14px; }
+  dt { color:var(--mute); } dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+
+  /* Charts */
+  .chart { margin-top:14px; }
+  .chart-head { display:flex; align-items:center; gap:12px; font-size:13px; }
+  .chart-head b { font-weight:500; margin-right:auto; }
+  .legend { display:flex; gap:12px; font-size:12px; color:var(--mute); }
+  .legend i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+  canvas { width:100%; height:150px; display:block; margin-top:6px; border-radius:8px; }
+  .ambient { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin-top:14px; }
+  .ambient .v { font-size:20px; }
+  .ambient canvas { height:42px; margin-top:6px; }
+
+  /* Media */
+  .media-card { display:grid; gap:14px; grid-template-columns:1fr; align-items:center; border-width:1.5px; }
+  @media (min-width:720px) { .media-card { grid-template-columns:auto 1fr auto; } }
+  .media-icon { width:46px; height:46px; border-radius:12px; display:grid; place-items:center; background:var(--soft); color:var(--mute); }
+  .media-icon svg { width:24px; height:24px; }
+  .media-card h2 { font-size:16px; font-weight:600; }
+  #mediaState { display:flex; align-items:center; gap:8px; margin-top:2px; font-size:14px; }
+  .media-card .note { margin-top:4px; }
+  .media-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  body[data-media="on"] .media-card { border-color:var(--ok); }
+  body[data-media="on"] .media-icon { background:var(--ok-soft); color:var(--ok); }
+  .gate-badge { display:none; font-size:12px; padding:2px 9px; border-radius:999px; background:var(--warn-soft); color:var(--warn); }
+  body[data-media="off"] .gate-badge { display:inline-block; }
+
+  .frame { position:relative; margin-top:14px; aspect-ratio:4/3; border-radius:12px; overflow:hidden; background:var(--soft);
+           display:grid; place-items:center; }
+  .frame img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; }
+  .frame .ph { color:var(--faint); font-size:13px; text-align:center; padding:16px; }
+  .frame .ph svg { display:block; width:28px; height:28px; margin:0 auto 6px; opacity:.7; }
+  .frame img:not([hidden]) ~ .ph { display:none; }
+  .live-badge { position:absolute; top:10px; left:10px; z-index:1; display:none; align-items:center; gap:6px; padding:3px 9px;
+                border-radius:999px; background:rgba(0,0,0,.55); color:#fff; font-size:12px; font-weight:600; letter-spacing:.06em; }
+  .live-badge::before { content:""; width:7px; height:7px; border-radius:50%; background:#ff4d5e; animation:pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  .frame img:not([hidden]) ~ .live-badge { display:inline-flex; }
+  #caption { margin-top:12px; padding:12px 14px; border-radius:12px; background:var(--accent-soft); white-space:pre-wrap; font-size:14.5px; }
+  #caption:empty { display:none; }
+
+  /* Protocol + debug */
+  .packet { margin-top:14px; border-radius:12px; background:var(--soft); padding:12px 14px; }
+  .packet .topic { background:var(--card); }
+  .packet pre { margin:8px 0 0; font:12.5px/1.55 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+  .packet-meta { font-size:12px; color:var(--mute); margin-top:8px; }
+  .demands { margin-top:14px; display:grid; gap:6px; }
+  .demands h4 { margin:0; font-size:13px; font-weight:500; color:var(--mute); }
+  .demand { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; padding:8px 12px; border:1px solid var(--line); border-radius:10px; font-size:13.5px; }
+  .demand b { font-family:var(--mono); font-weight:600; font-size:13px; }
+  .demand span { color:var(--mute); }
+  .demand .ttl { margin-left:auto; font-variant-numeric:tabular-nums; }
+  .saved { display:grid; gap:6px; margin-top:12px; }
+  .saved:empty { display:none; }
+  .saved .net { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; padding:6px 8px 6px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
+  .saved .net b { font-weight:500; margin-right:auto; overflow-wrap:anywhere; }
+  .saved .net small { color:var(--mute); font-size:12px; }
+  .saved .net button { padding:3px 10px; font-size:13px; }
+  .wifi-row { margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .wifi-row input { flex:1 1 180px; }
+  .test { margin-top:14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  #expiryNote { margin:0; padding:8px 12px; border-radius:10px; background:var(--warn-soft); color:var(--ink); }
+  #log { margin:14px 0 0; height:320px; overflow:auto; padding:12px 14px; border-radius:12px; background:var(--term); color:var(--term-ink);
+         font:12px/1.65 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+
+  @media (max-width:560px) {
+    .top { padding:10px 16px; }
+    .top-controls { width:100%; }
+    .top-controls select { flex:1; max-width:none; }
+    .card { padding:16px; }
+    .ambient { grid-template-columns:1fr 1fr; }
+    .ambient .v { font-size:17px; }
+  }
 </style>
 </head>
-<body>
-<main>
-  <h1>La Rose 协议测试页</h1>
+<body data-media="none">
 
-  <section id="loginBox" hidden>
-    <h2>登录</h2>
-    <form id="loginForm" class="row" style="margin-top:0">
-      <input id="accessKey" type="password" autocomplete="current-password" placeholder="访问口令" aria-label="访问口令" required style="flex:1">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="rose" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="15" fill="var(--accent)"/>
+    <path d="M16 9a6 6 0 1 1-6 6 4 4 0 1 1 8 0 2 2 0 1 1-4 0" fill="none" stroke="var(--accent-ink)" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<section id="loginBox" class="login" hidden>
+  <div class="login-card">
+    <svg aria-hidden="true"><use href="#rose"/></svg>
+    <h1>La Rose</h1>
+    <p>通用具身感知套件 · 协议 v1 控制台</p>
+    <form id="loginForm">
+      <input id="accessKey" type="password" autocomplete="current-password" placeholder="访问口令" aria-label="访问口令" required>
       <button type="submit" id="loginButton">进入</button>
     </form>
     <p class="note" id="loginNote"></p>
+  </div>
+</section>
+
+<header class="top" id="sessionBox" hidden>
+  <div class="brand">
+    <svg aria-hidden="true"><use href="#rose"/></svg>
+    <div><b>La Rose</b><small>协议 v1 控制台</small></div>
+  </div>
+  <div class="top-controls">
+    <span id="conn" class="pill"><span class="dot"></span>未连接</span>
+    <select id="device" aria-label="设备"><option value="">等待设备上线…</option></select>
+    <button id="logout" class="ghost">退出登录</button>
+  </div>
+</header>
+
+<main id="app" hidden>
+  <p class="banner" id="sessionNote"></p>
+
+  <!-- Device overview, from the retained status message -->
+  <section class="card">
+    <div class="ov-head">
+      <div class="ov-name">
+        <div class="eyebrow">设备</div>
+        <h1><span id="devName">等待设备上线…</span><span id="devState" class="pill"><span class="dot"></span>未选择</span></h1>
+      </div>
+      <div class="ov-actions">
+        <button id="ping" class="ghost" disabled>Ping</button>
+        <button id="batteryFull" class="ghost" disabled>电池已充满</button>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="ov-foot" id="caps"></div>
+    <details>
+      <summary>全部状态字段</summary>
+      <dl id="status"></dl>
+    </details>
   </section>
 
-  <section id="sessionBox" hidden>
-    <h2>连接</h2>
-    <div class="row" style="margin-top:0">
-      <span id="conn"><span class="dot"></span>未连接</span>
-      <span style="flex:1"></span>
-      <button id="logout" class="ghost">退出登录</button>
-    </div>
-    <p class="note" id="sessionNote"></p>
-  </section>
+  <div class="layer">
+    <h3>感知层</h3>
+    <p>由需求驱动，带有效期。数值在板子上算好再发出，不含原始画面和声音。</p>
+  </div>
 
-  <div id="app" hidden>
+  <div class="cols wide-left">
+    <section class="card">
+      <div class="card-head">
+        <h2>IMU 运动</h2>
+        <span class="topic">telemetry/imu</span>
+      </div>
+      <div class="controls">
+        <label class="switch"><input type="checkbox" id="needImu" disabled><span class="track"></span>需要 IMU</label>
+        <label class="field">采样率
+          <select id="rate" disabled>
+            <option value="10">10 Hz</option>
+            <option value="50" selected>50 Hz</option>
+            <option value="100">100 Hz</option>
+          </select>
+        </label>
+      </div>
+      <div class="chart">
+        <div class="chart-head"><b>加速度 · g</b>
+          <div class="legend"><span><i style="background:var(--c1)"></i>x</span><span><i style="background:var(--c2)"></i>y</span><span><i style="background:var(--c3)"></i>z</span></div>
+        </div>
+        <canvas id="accel"></canvas>
+      </div>
+      <div class="chart">
+        <div class="chart-head"><b>角速度 · °/s</b>
+          <div class="legend"><span><i style="background:var(--c1)"></i>x</span><span><i style="background:var(--c2)"></i>y</span><span><i style="background:var(--c3)"></i>z</span></div>
+        </div>
+        <canvas id="gyro"></canvas>
+      </div>
+      <p class="note" id="rateNote">尚未收到数据。</p>
+    </section>
 
-  <section>
-    <h2>设备</h2>
-    <div class="row" style="margin-top:0">
-      <select id="device"><option value="">等待设备上线…</option></select>
-      <label class="check"><input type="checkbox" id="needImu" disabled>需要 IMU</label>
-      <select id="rate" disabled>
-        <option value="10">10 Hz</option>
-        <option value="50" selected>50 Hz</option>
-        <option value="100">100 Hz</option>
-      </select>
-      <button id="ping" class="ghost" disabled>Ping</button>
-      <button id="expiry" class="ghost" disabled>模拟异常断开</button>
-      <button id="batteryFull" class="ghost" disabled>电池已充满</button>
-    </div>
-    <p class="note" id="expiryNote" hidden></p>
-    <dl id="status" style="margin-top:12px"></dl>
-  </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>环境感知</h2>
+        <span class="topic">telemetry/ambient</span>
+      </div>
+      <div class="controls">
+        <label class="switch"><input type="checkbox" id="needAmbient" disabled><span class="track"></span>开启环境感知</label>
+        <label class="field">间隔
+          <select id="ambientPeriod">
+            <option value="1" selected>1 秒</option>
+            <option value="2">2 秒</option>
+            <option value="5">5 秒</option>
+            <option value="10">10 秒</option>
+          </select>
+        </label>
+      </div>
+      <div class="ambient">
+        <div class="tile"><span class="k">亮度 · 相对值</span><span class="v" id="amLevel">—</span><canvas id="amLevelChart" data-color="--c4"></canvas></div>
+        <div class="tile"><span class="k">色温 · 估算</span><span class="v" id="amCct">—</span><canvas id="amCctChart" data-color="--c1"></canvas></div>
+        <div class="tile"><span class="k">响度 · 相对值</span><span class="v" id="amDb">—</span><canvas id="amDbChart" data-color="--c3"></canvas></div>
+        <div class="tile"><span class="k">主频率</span><span class="v" id="amPeak">—</span><canvas id="amPeakChart" data-color="--c2"></canvas></div>
+      </div>
+      <p class="note" id="ambientNote">板子在本地把画面和声音算成这几个数再上报，画面和声音本身不会发出来。亮度和响度是相对值，色温是未校准的估算。</p>
+    </section>
+  </div>
 
-  <section>
-    <h2>设备 WiFi</h2>
-    <ul class="saved" id="wifiSaved"></ul>
-    <div class="row">
-      <button id="wifiScan" class="ghost" disabled>扫描设备附近的 WiFi</button>
-      <select id="wifiNetworks" hidden aria-label="设备扫描到的网络"></select>
-    </div>
-    <div class="row">
-      <input id="wifiSsid" placeholder="网络名称（仅支持 2.4G）" aria-label="网络名称" autocomplete="off" style="flex:1 1 160px">
-      <input id="wifiPass" type="password" placeholder="密码" aria-label="WiFi 密码" autocomplete="new-password" style="flex:1 1 160px">
-      <button id="wifiSave" disabled>保存到设备</button>
-    </div>
-    <p class="note" id="wifiNote"></p>
-    <p class="note">设备最多记住 5 个网络，掉线后会自动改连信号范围内的已保存网络。在这里保存不会让设备立刻切换，下次掉线或重启时生效。密码经加密连接发给设备，只存在设备里，不会回传。</p>
-  </section>
+  <div class="layer">
+    <h3>媒体层</h3>
+    <p>原始画面会离开板子。由总开关控制，每次开机默认关闭，开启有时限。</p>
+  </div>
 
-  <section>
-    <h2>环境感知</h2>
-    <div class="row" style="margin-top:0">
-      <label class="check"><input type="checkbox" id="needAmbient" disabled>开启环境感知</label>
-      <select id="ambientPeriod" aria-label="上报间隔">
-        <option value="1" selected>每 1 秒</option>
-        <option value="2">每 2 秒</option>
-        <option value="5">每 5 秒</option>
-        <option value="10">每 10 秒</option>
-      </select>
+  <section class="card media-card">
+    <div class="media-icon"><svg aria-hidden="true"><use href="#shield"/></svg></div>
+    <div>
+      <h2>媒体总开关</h2>
+      <div id="mediaState"><span class="dot"></span>关闭</div>
+      <p class="note" id="mediaNote">实时画面和拍照会把画面原样发出板子，默认关闭。开启后到时间自动关回。</p>
     </div>
-    <div class="tiles">
-      <div><b>亮度（相对值）</b><span id="amLevel">—</span><canvas id="amLevelChart"></canvas></div>
-      <div><b>色温（估算）</b><span id="amCct">—</span><canvas id="amCctChart"></canvas></div>
-      <div><b>响度（相对值）</b><span id="amDb">—</span><canvas id="amDbChart"></canvas></div>
-      <div><b>主频率</b><span id="amPeak">—</span><canvas id="amPeakChart"></canvas></div>
-    </div>
-    <p class="note" id="ambientNote">板子在本地把画面和声音算成这几个数再上报，画面和声音本身不会发出来。亮度和响度是相对值，色温是未校准的估算。</p>
-  </section>
-
-  <section>
-    <h2>媒体功能</h2>
-    <div class="row" style="margin-top:0">
-      <span id="mediaState"><span class="dot"></span>关闭</span>
-      <span style="flex:1"></span>
+    <div class="media-controls">
       <select id="mediaMinutes" aria-label="开启时长">
         <option value="10" selected>10 分钟</option>
         <option value="30">30 分钟</option>
@@ -148,66 +348,120 @@
       <button id="mediaOn" disabled>开启</button>
       <button id="mediaOff" class="ghost" disabled>关闭</button>
     </div>
-    <p class="note" id="mediaNote">实时画面和拍照会把画面原样发出板子，默认关闭。开启后到时间自动关回。</p>
   </section>
 
-  <section>
-    <h2>实时监控</h2>
-    <div class="row" style="margin-top:0">
-      <label class="check"><input type="checkbox" id="live" disabled>开启实时画面</label>
-      <select id="liveSize" aria-label="画面尺寸">
-        <option value="QVGA" selected>320 × 240</option>
-        <option value="VGA">640 × 480</option>
-      </select>
-      <select id="liveFps" aria-label="帧率">
-        <option value="1">1 帧/秒</option>
-        <option value="2" selected>2 帧/秒</option>
-        <option value="5">5 帧/秒</option>
-      </select>
-      <select id="liveLimit" aria-label="自动停止">
-        <option value="5">5 分钟后自动停止</option>
-        <option value="10" selected>10 分钟后自动停止</option>
-        <option value="30">30 分钟后自动停止</option>
-        <option value="0">不自动停止</option>
-      </select>
+  <div class="cols">
+    <section class="card">
+      <div class="card-head">
+        <h2>实时画面</h2>
+        <span class="gate-badge">需先开启媒体</span>
+        <span class="topic">telemetry/camera</span>
+      </div>
+      <div class="controls">
+        <label class="switch"><input type="checkbox" id="live" disabled><span class="track"></span>开启</label>
+        <select id="liveSize" aria-label="画面尺寸">
+          <option value="QVGA" selected>320 × 240</option>
+          <option value="VGA">640 × 480</option>
+        </select>
+        <select id="liveFps" aria-label="帧率">
+          <option value="1">1 帧/秒</option>
+          <option value="2" selected>2 帧/秒</option>
+          <option value="5">5 帧/秒</option>
+        </select>
+        <select id="liveLimit" aria-label="自动停止">
+          <option value="5">5 分钟后停</option>
+          <option value="10" selected>10 分钟后停</option>
+          <option value="30">30 分钟后停</option>
+          <option value="0">不自动停止</option>
+        </select>
+      </div>
+      <div class="frame">
+        <img id="liveView" alt="设备实时画面" hidden>
+        <span class="live-badge">LIVE</span>
+        <span class="ph"><svg aria-hidden="true"><use href="#camera"/></svg>实时画面未开启</span>
+      </div>
+      <p class="note" id="liveNote">画面经 MQTT 直接推送到这个页面，不保存、不经过 AI。会消耗 EMQX 流量，不看时请关闭。</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>拍照与 AI 描述</h2>
+        <span class="gate-badge">需先开启媒体</span>
+        <span class="topic">command · snapshot</span>
+      </div>
+      <div class="controls">
+        <select id="photoSize" aria-label="照片尺寸">
+          <option value="QVGA">320 × 240</option>
+          <option value="VGA" selected>640 × 480</option>
+          <option value="SVGA">800 × 600</option>
+        </select>
+        <label class="switch"><input type="checkbox" id="wantCaption" checked><span class="track"></span>AI 描述</label>
+        <button id="snap" disabled>拍照</button>
+      </div>
+      <div class="frame">
+        <img id="photo" alt="设备拍摄的照片" hidden>
+        <span class="ph"><svg aria-hidden="true"><use href="#camera"/></svg>还没有照片</span>
+      </div>
+      <p id="caption"></p>
+      <p class="note" id="photoNote"></p>
+    </section>
+  </div>
+
+  <div class="layer">
+    <h3>设备设置</h3>
+    <p>通过指令修改板子自己的设置，不需要和板子在同一个网络里。</p>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>设备 WiFi<small>仅 2.4G</small></h2>
+      <span class="topic">command · wifi_*</span>
     </div>
-    <img id="liveView" alt="设备实时画面" hidden>
-    <p class="note" id="liveNote">画面经 MQTT 直接推送到这个页面，不保存、不经过 AI。会消耗 EMQX 流量，不看时请关闭。</p>
-  </section>
-
-  <section>
-    <h2>拍照与 AI 描述</h2>
-    <div class="row" style="margin-top:0">
-      <select id="photoSize" aria-label="照片尺寸">
-        <option value="QVGA">320 × 240</option>
-        <option value="VGA" selected>640 × 480</option>
-        <option value="SVGA">800 × 600</option>
-      </select>
-      <button id="snap" disabled>拍照</button>
-      <label class="check"><input type="checkbox" id="wantCaption" checked>让 AI 描述画面</label>
+    <div class="saved" id="wifiSaved"></div>
+    <div class="wifi-row">
+      <button id="wifiScan" class="ghost" disabled>扫描设备附近的 WiFi</button>
+      <select id="wifiNetworks" hidden aria-label="设备扫描到的网络"></select>
     </div>
-    <img id="photo" alt="设备拍摄的照片" hidden>
-    <p id="caption"></p>
-    <p class="note" id="photoNote"></p>
+    <div class="wifi-row">
+      <input id="wifiSsid" placeholder="网络名称" aria-label="网络名称" autocomplete="off">
+      <input id="wifiPass" type="password" placeholder="密码" aria-label="WiFi 密码" autocomplete="new-password">
+      <button id="wifiSave" disabled>保存到设备</button>
+    </div>
+    <p class="note" id="wifiNote" style="margin-top:12px"></p>
+    <p class="note" style="margin-top:8px">设备最多记住 5 个网络，掉线后会自动改连信号范围内的已保存网络。在这里保存不会让设备立刻切换，下次掉线或重启时生效。密码经加密连接发给设备，只存在设备里，不会回传。</p>
   </section>
 
-  <section>
-    <h2>加速度（g）</h2>
-    <div class="legend"><span><i style="background:var(--c1)"></i>ax</span><span><i style="background:var(--c2)"></i>ay</span><span><i style="background:var(--c3)"></i>az</span></div>
-    <canvas id="accel"></canvas>
-  </section>
+  <div class="layer">
+    <h3>协议与调试</h3>
+    <p>本页作为项目 <code>test-page</code> 发出的需求、板子上生效的需求，以及全部消息日志。</p>
+  </div>
 
-  <section>
-    <h2>角速度（°/s）</h2>
-    <div class="legend"><span><i style="background:var(--c1)"></i>gx</span><span><i style="background:var(--c2)"></i>gy</span><span><i style="background:var(--c3)"></i>gz</span></div>
-    <canvas id="gyro"></canvas>
-    <p class="note" id="rateNote">尚未收到数据。</p>
-  </section>
+  <div class="cols">
+    <section class="card">
+      <div class="card-head">
+        <h2>需求</h2>
+        <span class="topic">demand/test-page</span>
+      </div>
+      <div class="packet">
+        <span class="topic" id="demandTopic">尚未发送</span>
+        <pre id="demandPreview">{ }</pre>
+        <div class="packet-meta" id="demandSent">打开上面任一开关后，本页每 10 秒续期一次，有效期 30 秒。</div>
+      </div>
+      <div class="demands" id="demandList"></div>
+      <div class="test">
+        <button id="expiry" class="ghost" disabled>模拟异常断开</button>
+        <span class="note" style="margin:0">停止续期但不通知板子，测量它多久后自动停止。</span>
+      </div>
+      <p class="note" id="expiryNote" hidden></p>
+    </section>
 
-  <section>
-    <h2>日志</h2>
-    <pre id="log"></pre>
-  </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>日志</h2>
+        <span class="topic">alex/v1/+/…</span>
+      </div>
+      <pre id="log"></pre>
+    </section>
   </div>
 </main>
 
@@ -235,16 +489,23 @@ const pings = new Map();     // command id -> send time
 const snaps = new Map();     // command id -> send time
 const waiting = new Map();   // command id -> function that takes the reply
 
+const CAPABILITY_NAMES = { imu: 'IMU', camera: '摄像头', mic: '麦克风', ambient: '环境感知' };
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 function log(text) {
-  const el = $('log');
-  el.textContent = new Date().toLocaleTimeString() + '  ' + text + '\n' + el.textContent.slice(0, 6000);
+  const box = $('log');
+  box.textContent = new Date().toLocaleTimeString() + '  ' + text + '\n' + box.textContent.slice(0, 6000);
 }
 
 function setConn(on, text) {
-  $('conn').replaceChildren();
-  const dot = document.createElement('span');
-  dot.className = 'dot' + (on ? ' on' : '');
-  $('conn').append(dot, text);
+  $('conn').className = 'pill' + (on ? ' on' : '');
+  $('conn').replaceChildren(el('span', 'dot' + (on ? ' on' : '')), text);
 }
 
 const selected = () => $('device').value;
@@ -288,30 +549,120 @@ function renderDevices() {
   renderStatus();
 }
 
+function formatDuration(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? d + ' 天 ' + h + ' 小时' : h ? h + ' 小时 ' + m + ' 分' : m + ' 分 ' + (sec % 60) + ' 秒';
+}
+
+function signalWord(rssi) {
+  return rssi >= -60 ? '很好' : rssi >= -70 ? '良好' : rssi >= -80 ? '一般' : '较弱';
+}
+
+function describeNeed(need) {
+  const parts = [];
+  if (need.imu) parts.push('IMU ' + need.imu.rate + ' Hz');
+  if (need.camera) parts.push('画面 ' + need.camera.size + ' ' + need.camera.fps + ' 帧/秒');
+  if (need.ambient) parts.push('环境 每 ' + need.ambient.period + ' 秒');
+  return parts.join(' · ') || '无';
+}
+
+function statTile(label, value, sub, extra) {
+  const tile = el('div', 'tile');
+  const v = el('span', 'v', value);
+  if (extra && extra.inline) v.append(extra.inline);
+  tile.append(el('span', 'k', label), v);
+  if (extra && extra.below) tile.append(extra.below);
+  if (sub) tile.append(el('span', 'sub', sub));
+  return tile;
+}
+
 function renderStatus() {
-  const s = devices.get(selected());
-  const el = $('status');
-  el.replaceChildren();
-  if (!s) return;
-  const rows = [['状态', s.online ? '在线' : '离线']];
-  if (s.online) {
-    const imu = s.active && s.active.imu;
-    rows.push(
-      ['固件版本', s.fw],
-      ['WiFi 网络', s.wifi ? s.wifi.ssid : '（固件未上报）'],
-      ['IP 地址', s.ip],
-      ['信号强度', s.rssi + ' dBm'],
-      ['电量（估算）', describeBattery(s.battery)],
-      ['能力', Object.keys(s.capabilities || {}).join('、') || '无'],
-      ['IMU 上报', imu ? '开启，设定 ' + imu.rate + ' Hz，设备实测 ' + (imu.measured ?? '?') + ' Hz' : '关闭'],
-      ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[s.manual] || s.manual],
-      ['需求来源', (s.demands || []).map(d => d.project).join('、') || '无'],
-    );
+  const id = selected();
+  const s = devices.get(id);
+  const online = !!(s && s.online);
+
+  $('devName').textContent = id || '等待设备上线…';
+  const state = $('devState');
+  state.className = 'pill' + (online ? ' on' : '');
+  state.replaceChildren(el('span', 'dot' + (online ? ' on' : '')),
+    online ? '在线' + (s.uptime ? ' · 已运行 ' + formatDuration(s.uptime) : '') : s ? '离线' : '未选择');
+
+  // Headline tiles
+  const stats = $('stats');
+  stats.replaceChildren();
+  const b = online && s.battery && typeof s.battery === 'object' ? s.battery : null;
+  const meter = el('div', 'meter' + (b && b.low ? ' low' : ''));
+  const fill = el('i');
+  fill.style.width = (b ? Math.max(0, Math.min(100, b.percent)) : 0) + '%';
+  meter.append(fill);
+  stats.append(statTile('电量 · 估算', b ? b.percent + '%' : '—',
+    !b ? (online ? '固件不支持' : '') : b.external ? 'USB 已连接电脑' : b.low ? '电量低' : b.hoursLeft !== undefined ? '按当前耗电约剩 ' + b.hoursLeft + ' 小时' : '',
+    { below: meter }));
+
+  const bars = el('span', 'bars');
+  const level = online ? (s.rssi >= -60 ? 4 : s.rssi >= -70 ? 3 : s.rssi >= -80 ? 2 : 1) : 0;
+  for (let i = 1; i <= 4; i++) {
+    const bar = el('i', i <= level ? 'on' : '');
+    bar.style.height = (i * 25) + '%';
+    bars.append(bar);
   }
-  for (const [k, v] of rows) {
-    const dt = document.createElement('dt'); dt.textContent = k;
-    const dd = document.createElement('dd'); dd.textContent = v;
-    el.append(dt, dd);
+  stats.append(statTile('WiFi 信号', online ? s.rssi + ' dBm' : '—', online ? signalWord(s.rssi) : '', { inline: bars }));
+
+  stats.append(statTile('固件', online ? s.fw : '—', online ? 'IP ' + (s.ip || '?') : ''));
+
+  const imu = online && s.active && s.active.imu;
+  stats.append(statTile('IMU 实测', imu ? (imu.measured ?? '?') + ' Hz' : online ? '关闭' : '—',
+    imu ? '设定 ' + imu.rate + ' Hz' : online ? '没有项目需要' : ''));
+
+  // Capability chips: lit when something currently demands them
+  const caps = $('caps');
+  caps.replaceChildren();
+  if (online) {
+    caps.append(el('span', 'k', '能力'));
+    for (const name of Object.keys(s.capabilities || {})) {
+      caps.append(el('span', 'chip' + (s.active && s.active[name] ? ' on' : ''), CAPABILITY_NAMES[name] || name));
+    }
+    if (s.manual && s.manual !== 'auto') {
+      caps.append(el('span', 'chip', { on: '手动强制开启', off: '手动强制关闭' }[s.manual] || s.manual));
+    }
+  }
+
+  // Every field, for checking the protocol
+  const dl = $('status');
+  dl.replaceChildren();
+  if (s) {
+    const rows = [['状态', s.online ? '在线' : '离线']];
+    if (s.online) {
+      rows.push(
+        ['固件版本', s.fw],
+        ['WiFi 网络', s.wifi ? s.wifi.ssid : '（固件未上报）'],
+        ['IP 地址', s.ip],
+        ['信号强度', s.rssi + ' dBm'],
+        ['电量（估算）', describeBattery(s.battery)],
+        ['运行时间', s.uptime !== undefined ? formatDuration(s.uptime) : '?'],
+        ['能力', Object.keys(s.capabilities || {}).join('、') || '无'],
+        ['IMU 上报', imu ? '开启，设定 ' + imu.rate + ' Hz，设备实测 ' + (imu.measured ?? '?') + ' Hz' : '关闭'],
+        ['控制方式', { auto: '自动', on: '手动强制开启', off: '手动强制关闭' }[s.manual] || s.manual],
+        ['需求来源', (s.demands || []).map(d => d.project).join('、') || '无'],
+      );
+    }
+    for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v));
+  }
+
+  // Demands the board has merged, as of its last status message
+  const list = $('demandList');
+  list.replaceChildren();
+  if (online) {
+    list.append(el('h4', '', '板子上生效的需求（截至最近一次状态）'));
+    const demands = s.demands || [];
+    if (!demands.length) list.append(el('p', 'note', '没有生效的需求，所有感知功能关闭。'));
+    for (const d of demands) {
+      const row = el('div', 'demand');
+      row.append(el('b', '', d.project + (d.project === PROJECT_ID ? '（本页）' : '')),
+        el('span', '', describeNeed(d.need || {})),
+        el('span', 'ttl', d.ttlLeft !== undefined ? '剩 ' + d.ttlLeft + ' 秒' : ''));
+      list.append(row);
+    }
   }
 }
 
@@ -322,8 +673,13 @@ function publishDemand() {
   if ($('live').checked) need.camera = { fps: Number($('liveFps').value), size: $('liveSize').value };
   if ($('needAmbient').checked) need.ambient = { period: Number($('ambientPeriod').value) };
   const wanted = Object.keys(need).length > 0;
-  client.publish(topic('demand/' + PROJECT_ID), JSON.stringify({ ttl: wanted ? DEMAND_TTL_SEC : 0, need }));
+  const payload = { ttl: wanted ? DEMAND_TTL_SEC : 0, need };
+  client.publish(topic('demand/' + PROJECT_ID), JSON.stringify(payload));
   if (wanted) lastDemandAt = performance.now();
+  $('demandTopic').textContent = topic('demand/' + PROJECT_ID);
+  $('demandPreview').textContent = JSON.stringify(payload, null, 2);
+  $('demandSent').textContent = new Date().toLocaleTimeString() + ' 发送。'
+    + (wanted ? '每 ' + DEMAND_RENEW_MS / 1000 + ' 秒续期一次。' : 'ttl 为 0，表示撤销本页的全部需求。');
 }
 
 const wantsAnything = () => $('needImu').checked || $('live').checked || $('needAmbient').checked;
@@ -387,7 +743,7 @@ function connectMqtt(settings) {
     reconnectPeriod: 4000,
   });
   client.on('connect', () => {
-    setConn(true, '已连接');
+    setConn(true, 'MQTT 已连接');
     log('已连接 ' + url);
     client.subscribe(['alex/v1/+/status', 'alex/v1/+/telemetry/imu', 'alex/v1/+/telemetry/ambient', 'alex/v1/+/command/reply']);
     renderDevices();
@@ -418,6 +774,7 @@ function showSignedIn(mqttSettings) {
   $('loginBox').hidden = true;
   $('sessionBox').hidden = false;
   $('app').hidden = false;
+  renderDevices();
   if (mqttSettings) {
     $('sessionNote').textContent = '';
     connectMqtt(mqttSettings);
@@ -602,8 +959,9 @@ function renderWifi(ready) {
   const list = $('wifiSaved');
   list.replaceChildren();
   for (const n of (wifi ? wifi.saved : [])) {
-    const li = document.createElement('li');
-    const name = document.createElement('span');
+    const li = document.createElement('div');
+    li.className = 'net';
+    const name = document.createElement('b');
     name.textContent = n.ssid;
     li.append(name);
     const tags = [];
@@ -681,14 +1039,11 @@ $('wifiSave').onclick = async () => {
 
 // Media switch: raw pictures leave the board only while this is on.
 function renderMedia(usable, media) {
-  const state = $('mediaState');
-  state.replaceChildren();
-  const dot = document.createElement('span');
-  dot.className = 'dot' + (media && media.enabled ? ' on' : '');
-  const text = !media ? '这块板子的固件没有媒体开关'
+  document.body.dataset.media = !media ? 'none' : media.enabled ? 'on' : 'off';
+  const text = !media ? (usable ? '这块板子的固件没有媒体开关' : '设备未连接')
     : media.enabled ? '已开启，剩余约 ' + Math.ceil(media.remainingSec / 60) + ' 分钟'
     : '关闭';
-  state.append(dot, text);
+  $('mediaState').replaceChildren(el('span', 'dot' + (media && media.enabled ? ' on' : '')), text);
   const remoteOk = !!(media && media.remoteAllowed);
   $('mediaOn').disabled = !usable || !media || !remoteOk;
   $('mediaOff').disabled = !usable || !media || !media.enabled;
@@ -727,8 +1082,9 @@ function drawSpark(canvas, series) {
   if (values.length < 2) return;
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--c3');
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(canvas.dataset.color || '--c3');
   ctx.lineWidth = 1.5;
+  ctx.lineJoin = 'round';
   ctx.beginPath();
   let drawing = false;
   series.forEach((v, i) => {
@@ -781,6 +1137,7 @@ function showLiveFrame(payload) {
 function stopLive(note) {
   clearTimeout(liveStopTimer);
   $('live').checked = false;
+  $('liveView').hidden = true;
   if (client && client.connected && selected()) client.unsubscribe(topic('telemetry/camera'));
   liveFrames.length = 0;
   if (note) $('liveNote').textContent = note;
@@ -835,6 +1192,7 @@ addEventListener('pagehide', () => {
 function drawChart(canvas, offset, minSpan) {
   const dpr = devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w) return;
   if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -848,8 +1206,8 @@ function drawChart(canvas, offset, minSpan) {
   const y = v => h - (v - lo) / (hi - lo) * h;
 
   ctx.strokeStyle = css.getPropertyValue('--grid');
-  ctx.fillStyle = css.getPropertyValue('--mute');
-  ctx.font = '11px system-ui';
+  ctx.fillStyle = css.getPropertyValue('--faint');
+  ctx.font = '11px ui-monospace, Menlo, monospace';
   ctx.lineWidth = 1;
   for (const v of [lo + pad, 0, hi - pad]) {
     ctx.beginPath(); ctx.moveTo(0, y(v)); ctx.lineTo(w, y(v)); ctx.stroke();
@@ -859,6 +1217,7 @@ function drawChart(canvas, offset, minSpan) {
   ['--c1', '--c2', '--c3'].forEach((name, k) => {
     ctx.strokeStyle = css.getPropertyValue(name);
     ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
     samples.forEach((s, i) => {
       const x = i / (WINDOW_SAMPLES - 1) * w;
