@@ -49,6 +49,11 @@
   #photo { display:block; width:100%; max-width:480px; aspect-ratio:4/3; object-fit:contain;
            background:var(--bg); border-radius:8px; margin-top:12px; }
   #caption { margin:10px 0 0; white-space:pre-wrap; }
+  ul.saved { list-style:none; padding:0; margin:0; }
+  ul.saved li { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
+  ul.saved span { flex:1; word-break:break-all; }
+  ul.saved small { color:var(--mute); }
+  ul.saved button { padding:3px 10px; }
 </style>
 </head>
 <body>
@@ -92,6 +97,22 @@
     </div>
     <p class="note" id="expiryNote" hidden></p>
     <dl id="status" style="margin-top:12px"></dl>
+  </section>
+
+  <section>
+    <h2>设备 WiFi</h2>
+    <ul class="saved" id="wifiSaved"></ul>
+    <div class="row">
+      <button id="wifiScan" class="ghost" disabled>扫描设备附近的 WiFi</button>
+      <select id="wifiNetworks" hidden aria-label="设备扫描到的网络"></select>
+    </div>
+    <div class="row">
+      <input id="wifiSsid" placeholder="网络名称（仅支持 2.4G）" aria-label="网络名称" autocomplete="off" style="flex:1 1 160px">
+      <input id="wifiPass" type="password" placeholder="密码" aria-label="WiFi 密码" autocomplete="new-password" style="flex:1 1 160px">
+      <button id="wifiSave" disabled>保存到设备</button>
+    </div>
+    <p class="note" id="wifiNote"></p>
+    <p class="note">设备最多记住 5 个网络，掉线后会自动改连信号范围内的已保存网络。在这里保存不会让设备立刻切换，下次掉线或重启时生效。密码经加密连接发给设备，只存在设备里，不会回传。</p>
   </section>
 
   <section>
@@ -212,6 +233,7 @@ let liveBytes = 0;           // bytes received since the stream was switched on
 let liveStopTimer = null;
 const pings = new Map();     // command id -> send time
 const snaps = new Map();     // command id -> send time
+const waiting = new Map();   // command id -> function that takes the reply
 
 function log(text) {
   const el = $('log');
@@ -243,6 +265,7 @@ function renderDevices() {
   $('needImu').disabled = $('rate').disabled = $('ping').disabled = !ready;
   $('expiry').disabled = !ready || !$('needImu').checked || expiryTestFrom !== null;
   $('batteryFull').disabled = !ready;
+  renderWifi(ready);
   const status = devices.get(selected());
   const hasCamera = !!(status && status.online && status.capabilities && status.capabilities.camera);
   const online = !!(status && status.online);
@@ -275,6 +298,7 @@ function renderStatus() {
     const imu = s.active && s.active.imu;
     rows.push(
       ['固件版本', s.fw],
+      ['WiFi 网络', s.wifi ? s.wifi.ssid : '（固件未上报）'],
       ['IP 地址', s.ip],
       ['信号强度', s.rssi + ' dBm'],
       ['电量（估算）', describeBattery(s.battery)],
@@ -337,6 +361,10 @@ function onMessage(t, payload) {
     for (const s of data.samples) samples.push(s);
     if (samples.length > WINDOW_SAMPLES) samples.splice(0, samples.length - WINDOW_SAMPLES);
     batches.push({ t0: data.t0, count: data.samples.length, at: performance.now() });
+  } else if (suffix === 'command/reply' && waiting.has(data.id)) {
+    const done = waiting.get(data.id);
+    waiting.delete(data.id);
+    done(data);
   } else if (suffix === 'command/reply' && snaps.has(data.id)) {
     const sent = snaps.get(data.id);
     snaps.delete(data.id);
@@ -536,6 +564,120 @@ async function showSnapshot(reply, roundTripMs) {
     $('caption').textContent = 'AI 描述请求失败：' + e.message;
   }
 }
+
+// Sends a command and resolves with the board's reply, or with a failed
+// reply if none arrives in time.
+function sendCommand(name, args, timeoutMs = 15000) {
+  return new Promise(resolve => {
+    const id = 'w' + Date.now() + Math.random().toString(36).slice(2, 6);
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      resolve({ ok: false, error: '设备没有回复' });
+    }, timeoutMs);
+    waiting.set(id, reply => { clearTimeout(timer); resolve(reply); });
+    client.publish(topic('command'), JSON.stringify({ id, name, args }));
+  });
+}
+
+// WiFi networks the board remembers. The list comes with the status message;
+// changes go to the board as commands, so they work from any network.
+let wifiKey = '';
+let wifiBusy = false;
+function renderWifi(ready) {
+  const status = devices.get(selected());
+  const online = !!(status && status.online);
+  const wifi = online ? status.wifi : null;   // absent on firmware before 0.4.1
+  const usable = ready && !!wifi && !wifiBusy;
+  $('wifiScan').disabled = $('wifiSave').disabled = !usable;
+  if (!wifiBusy && !wifi) {
+    $('wifiNote').textContent = !online ? '设备离线，无法修改 WiFi。' : '这块板子的固件不支持远程设置 WiFi，请升级固件。';
+  } else if (!wifiBusy && /^(设备离线|这块板子的固件)/.test($('wifiNote').textContent)) {
+    $('wifiNote').textContent = '';
+  }
+
+  // Rebuild only on change, so a button is not replaced while being pressed
+  const key = JSON.stringify([selected(), wifi, usable]);
+  if (key === wifiKey) return;
+  wifiKey = key;
+  const list = $('wifiSaved');
+  list.replaceChildren();
+  for (const n of (wifi ? wifi.saved : [])) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = n.ssid;
+    li.append(name);
+    const tags = [];
+    if (wifi.ssid === n.ssid) tags.push('已连接');
+    if (n.builtin) tags.push('固件内置');
+    if (tags.length) {
+      const tag = document.createElement('small');
+      tag.textContent = tags.join(' · ');
+      li.append(tag);
+    }
+    if (!n.builtin) {
+      const forget = document.createElement('button');
+      forget.className = 'ghost';
+      forget.textContent = '忘记';
+      forget.disabled = !usable;
+      forget.onclick = () => forgetWifi(n.ssid, wifi.ssid === n.ssid);
+      li.append(forget);
+    }
+    list.append(li);
+  }
+}
+
+async function wifiCommand(name, args, pendingText) {
+  wifiBusy = true;
+  $('wifiNote').textContent = pendingText;
+  renderDevices();
+  const reply = await sendCommand(name, args);
+  wifiBusy = false;
+  renderDevices();
+  return reply;
+}
+
+async function forgetWifi(ssid, current) {
+  const warning = current ? '设备正连着这个网络，忘记后一旦掉线就连不回来。' : '设备之后不会再自动连接它。';
+  if (!confirm('忘记“' + ssid + '”？' + warning)) return;
+  const reply = await wifiCommand('wifi_forget', { ssid }, '正在让设备忘记“' + ssid + '”…');
+  $('wifiNote').textContent = reply.ok ? '设备已忘记“' + ssid + '”。' : '操作失败：' + (reply.error || '');
+}
+
+$('wifiScan').onclick = async () => {
+  const reply = await wifiCommand('wifi_scan', {}, '设备正在扫描，需要几秒…');
+  const select = $('wifiNetworks');
+  select.replaceChildren();
+  const networks = reply.ok ? reply.result.networks : [];
+  if (networks.length === 0) {
+    select.hidden = true;
+    $('wifiNote').textContent = reply.ok ? '设备没有扫描到网络。' : '扫描失败：' + (reply.error || '');
+    return;
+  }
+  select.append(new Option('选择一个网络（共 ' + networks.length + ' 个）', ''));
+  for (const n of networks) {
+    select.append(new Option(n.ssid + '　' + n.rssi + ' dBm' + (n.secure ? '' : '　开放'), n.ssid));
+  }
+  select.hidden = false;
+  $('wifiNote').textContent = '这是设备所在位置能搜到的网络。选择后名称会自动填好，只需要输入密码。';
+};
+
+$('wifiNetworks').onchange = () => {
+  if (!$('wifiNetworks').value) return;
+  $('wifiSsid').value = $('wifiNetworks').value;
+  $('wifiPass').focus();
+};
+
+$('wifiSave').onclick = async () => {
+  const ssid = $('wifiSsid').value.trim();
+  if (!ssid) { $('wifiNote').textContent = '请填写网络名称。'; return; }
+  const reply = await wifiCommand('wifi_save', { ssid, pass: $('wifiPass').value }, '正在保存到设备…');
+  if (reply.ok) {
+    $('wifiPass').value = '';
+    $('wifiNote').textContent = '设备已记住“' + ssid + '”，下次掉线或重启时会优先连接它。密码是否正确要到那时才知道。';
+  } else {
+    $('wifiNote').textContent = '保存失败：' + (reply.error || '');
+  }
+};
 
 // Media switch: raw pictures leave the board only while this is on.
 function renderMedia(usable, media) {
